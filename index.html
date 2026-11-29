@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="theme-color" content="#12161b">
-<script>window.FERRO_BUILD = '202611221429';</script>
+<script>window.FERRO_BUILD = '202611291733';</script>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -566,7 +566,7 @@ const DOC_EX = [
   E("d-mesa-flexora","Mesa Flexora","reps",["Posteriores"],["Panturrilhas"],["flexora"]),
   E("d-cadeira-flexora","Cadeira Flexora","reps",["Posteriores"],["Panturrilhas"],["flexora"]),
   E("d-flexor-vertical","Flexor Vertical","reps",["Posteriores"],["Panturrilhas"],["flexora"]),
-  E("d-leg-press","Leg Press","reps",["Quadríceps", "Glúteos"],["Posteriores", "Adutores"],["leg-press"]),
+  E("d-leg-press","Leg Press Sentado","reps",["Quadríceps", "Glúteos"],["Posteriores", "Adutores"],["leg-press"]),
   E("d-leg-press-adutores","Leg Press Adutores","reps",["Adutores"],["Glúteos"],["leg-press"]),
   E("d-stiff-barra","Stiff Barra","reps",["Posteriores", "Glúteos"],["Lombares"],["barra"]),
   E("d-stiff-halteres","Stiff Halteres","reps",["Posteriores", "Glúteos"],["Lombares"],["halteres"]),
@@ -1936,7 +1936,7 @@ function mediaStart() {
     if (!mAudio) { mAudio = new Audio(silentUrl()); mAudio.loop = true; }
     mAudio.play().catch(() => {});
     const ms = navigator.mediaSession;
-    ms.setActionHandler('nexttrack', () => { if (run && run.phase !== 'done') runNext(); });
+    ms.setActionHandler('nexttrack', () => { if (run && run.phase !== 'done') manualNext(); });
     ms.setActionHandler('previoustrack', () => { if (run && run.phase !== 'done') runBack(); });
     ms.setActionHandler('pause', () => { if (run && !run.pausedAt) H.pauseBtn(); });
     ms.setActionHandler('play', () => { if (run && run.pausedAt) H.pauseBtn(); });
@@ -1997,13 +1997,18 @@ function natAct(raw, at) {
 function natActDo(raw) {
   if (!run || run.phase === 'done') return;
   if (String(raw || '').startsWith('adj|')) { const [, r, k, ei, si] = String(raw).split('|'), e = run.exs[+ei], st = e && e.sets[+si]; remindStop(); if (st && e.type !== 'time') { st.reps = Math.max(0, Math.round(+r) || 0); st.kg = Math.max(0, Math.round((+k || 0) * 10000) / 10000); persistRun(); toast('Série ajustada no relógio'); } natLast = ''; clearTimeout(natT); natPush(); if (view.n === 'run') render(); return; }
+  { const q = String(raw || '').split('|');
+    if (q[0] === 'rir' || q[0] === 'warm') { const e = run.exs[+q[1]], st = e && e.sets[+q[2]];
+      if (st && q[0] === 'rir') { if (q[3] === '?') { st.rir = null; st.rirU = true; } else { st.rir = Math.max(0, Math.min(10, +q[3] || 0)); st.rirU = false; } toast('RIR ' + (q[3] === '?' ? '?' : st.rir) + ' · pelo relógio'); }
+      if (st && q[0] === 'warm') H.togWarm({i: +q[1], j: +q[2]});
+      persistRun(); natLast = ''; clearTimeout(natT); natPush(); if (view.n === 'run') render(); return; } }
   const [id, stamp] = String(raw || '').split(':');
   if (id !== 'tick') remindStop();
   if (id === 'tick') { runDue(1); natLast = ''; clearTimeout(natT); natPush(); if (view.n === 'run') render(); return; }
   runDue(2);   // põe o treino em dia antes de obedecer ao toque
   // o toque foi numa notificação atrasada (a fase já mudou sozinha): não aplica, só atualiza, para não pular nem reabrir série sem querer
   if (stamp && +stamp !== run.phaseStart && (id === 'next' || id === 'back')) { natLast = ''; clearTimeout(natT); natPush(); if (view.n === 'run') render(); return; }
-  if (id === 'next') runNext(); else if (id === 'back') runBack(); else if (id === 'pause') H.pauseBtn(); else if (id === 'plus') addTime();
+  if (id === 'next') manualNext(); else if (id === 'back') runBack(); else if (id === 'pause') H.pauseBtn(); else if (id === 'plus') addTime();
   natLast = ''; clearTimeout(natT); natPush(); if (view.n === 'run') render();
 }
 function natActions(P, pz) {
@@ -2048,7 +2053,7 @@ function natSteps(T) {
     else steps.push(end(T, 'Fim do descanso', rs, execPatch(T), true), ...setEnd(T));
   }
   else if (run.phase === 'prepare') {
-    if (s.continuous) steps.push(...count(run.phaseStart, T), end(T, 'Começar a série', ss, execPatch(T)), ...setEnd(T));   // emenda na execução
+    if (s.continuous || run.autoGo) steps.push(...count(run.phaseStart, T), end(T, 'Começar a série', ss, execPatch(T)), ...setEnd(T));   // emenda na execução
     else steps.push(...count(run.phaseStart, T), end(T, 'Hora de começar', ss, waitPatch(T, 'prepare')), ...rems(T, ss));
   } else steps.push(end(T, 'Tempo da série terminou', snd('bipe2'), null, true));
   steps.sort((x, y) => x.at - y.at);
@@ -2070,7 +2075,7 @@ function natPayload() {
   o.paused = pz;
   // relógio: os dados da série em destaque e todos os botões (com Voltar em todas as fases, para navegar pelas séries)
   const n = setNo(ex, run.setIdx), tot = ex.sets.filter(x => !!x.warm === !!st.warm && (x.side || '') === (st.side || '') && !x.kind).length;
-  o.w = {ex: run.exIdx, set: run.setIdx, name: exLabel(ex), pos: cardio ? 'Cardio' : cap1(n.txt), reps: +st.reps || 0, kg: +st.kg || 0, rir: st.rir ?? null, time: ex.type === 'time', cardio, secs: +st.secs || 0, warm: !!st.warm, exN: `${run.exIdx + 1}/${run.exs.length}`, tot};
+  o.w = {phase: isWaiting() ? 'wait-' + P : P, rirDef: S.settings.defaultRir, ex: run.exIdx, set: run.setIdx, name: exLabel(ex), pos: cardio ? 'Cardio' : cap1(n.txt), reps: +st.reps || 0, kg: +st.kg || 0, rir: st.rir ?? null, time: ex.type === 'time', cardio, secs: +st.secs || 0, warm: !!st.warm, exN: `${run.exIdx + 1}/${run.exs.length}`, tot};
   const W = {back: {id: 'back', label: 'Voltar'}, pause: {id: 'pause', label: 'Pausar'}}, PW = isWaiting() ? 'wait-' + P : P;
   o.wact = (pz ? [W.back, {id: 'pause', label: 'Continuar', primary: true}, {id: 'next', label: 'Próximo'}]
     : PW === 'rest' ? [W.back, {id: 'plus', label: '+15 s'}, W.pause, {id: 'next', label: 'Pular descanso', primary: true}]
@@ -2256,7 +2261,7 @@ function startRun(w, rname) {
 }
 function setPhase(p) {
   if (run.phase !== 'done') run.tot[run.phase] += elapsed();
-  const prev = run.phase; run.phase = p; run.phaseStart = Date.now(); run.pausedAt = null; run.fired = 0; run.look = null; if (p !== 'prepare') run.prepOv = null;
+  const prev = run.phase; run.phase = p; run.phaseStart = Date.now(); run.pausedAt = null; run.fired = 0; run.look = null; if (p !== 'prepare') { run.prepOv = null; run.autoGo = false; }
   if (p === 'exec' && prev !== 'exec' && !run.sndDone) startSound();
   if (p !== prev) run.remind = null;
   if (p === 'prepare' && S.settings.sound && S.settings.countMode !== 'off' && audio && !natFn() && !natQuiet()) { try { ac(); holdAudio(curPrep() * 1000 + 3500); } catch (e) {} }
@@ -2338,6 +2343,20 @@ function addWork(i, j) {
   e.sets.splice(ins, 0, ns); toast('Série de trabalho adicionada');
   // no descanso depois do último set deste exercício, a série nova vem antes do próximo exercício
   if (run.phase === 'rest' && run.prevPtr && run.prevPtr[0] === i && run.exIdx !== i) { run.exIdx = i; run.setIdx = ins; }
+}
+/* toque em Começar (tela, notificação, relógio): conta 5 s antes da série, com contagem e aviso, e depois começa sozinho */
+function manualNext() {
+  if (!run || run.phase === 'done' || run.pausedAt) return runNext();
+  const P = run.phase, waiting = isWaiting();
+  if (P === 'prepare') {
+    remindStop();
+    const rem = Math.max(1, curPrep()) * 1000 - elapsed();
+    run.autoGo = true;
+    if (waiting || rem > 5200) { setPhase('prepare'); run.prepOv = 5; }
+    run.fired = 0; natKey = null; persistRun(); if (view.n === 'run') render(); else natPush(); return;
+  }
+  if (P === 'rest' && waiting) { remindStop(); run.prepOv = 5; run.autoGo = true; return runNext(); }
+  return runNext();
 }
 function runNext() {
   if (!run || run.phase === 'done') return;
@@ -2434,7 +2453,8 @@ function runView() {
   ${run.look != null && viewIdx() === run.look ? `<div class="card" style="display:flex;align-items:center;gap:10px;padding:10px 12px;margin-bottom:10px;border-color:var(--warmup)"><span class="small" style="flex:1">Exercício já feito: toque numa série para corrigir carga, reps ou RIR.</span><button class="btn sm" data-act="jumpMore" data-i="${run.look}">+ Série</button><button class="btn sm primary" data-act="lookOff">Voltar ao atual</button></div>` : ''}
   <div class="lbl">${run.hrAt && Date.now() - run.hrAt < 20000 ? `<span id="hrlive" style="float:right;color:#e5484d">♥ ${run.hrLast}</span>` : ''}Exercício ${vi + 1}/${run.exs.length}${restSplit() && run.peek ? ' · próximo, depois do descanso' : ''}${(() => { const [a, b] = grpOf(vi); return a !== b ? ` · combinado ${vi - a + 1}/${b - a + 1}` : ''; })()}</div>
   <div class="exhead">${tileOf(getEx(ex.exId)).replace('tile sm', 'tile')}<div class="t" data-act="runVar" data-i="${vi}" role="button" tabindex="0" aria-label="Escolher variação de ${esc(exLabel(ex))}" style="cursor:pointer"><b style="text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:4px">${esc(exLabel(ex))}</b><span class="muted">${esc(ex.primary.concat(ex.secondary).join(', '))}</span>${techLab(ex) ? `<span class="techtag">${esc(techLab(ex))}</span>` : ''}</div></div>${ex.type !== 'time' ? `<button class="tempobar" data-act="runTempo">Cadência <b class="num">${ex.tempo || S.settings.tempo}</b> · ${tSec(ex.tempo || S.settings.tempo)} s por repetição <span style="margin-left:auto;color:var(--accent)">alterar</span></button>` : ''}
-  <div class="acts"><button class="btn sm" data-act="subEx" data-i="${vi}">${ic('swap')} Substituir</button><button class="btn sm" data-act="noteEx">${ic('note')} ${ex.note ? 'Nota ✓' : 'Nota'}</button>${ex.type === 'time' ? '' : `<button class="btn sm" data-act="runAdj" data-i="${vi}">Ajustar</button>`}</div>
+  ${S.exNotes[ex.exId] || ex.note ? `<div class="card" data-act="noteEx" role="button" style="padding:8px 12px;margin:8px 0;cursor:pointer;font-size:14px;white-space:pre-wrap">${S.exNotes[ex.exId] ? `<span class="muted small">Nota do exercício</span><br>${esc(S.exNotes[ex.exId])}` : ''}${S.exNotes[ex.exId] && ex.note ? '<br>' : ''}${ex.note ? `<span class="muted small">Neste treino</span><br>${esc(ex.note)}` : ''}</div>` : ''}
+  <div class="acts"><button class="btn sm" data-act="subEx" data-i="${vi}">${ic('swap')} Substituir</button><button class="btn sm" data-act="noteEx">${ic('note')} ${ex.note || S.exNotes[ex.exId] ? 'Notas ✓' : 'Notas'}</button>${ex.type === 'time' ? '' : `<button class="btn sm" data-act="runAdj" data-i="${vi}">Ajustar</button>`}</div>
   ${run.warm && vi === 0 ? `<div class="warm ${run.phase === 'warmup' ? 'on' : ''}"><b>${ic('dumb').replace('<svg', '<svg ' + small)} Aquecimento</b><span class="muted small">Repetições livres • Carga leve</span></div>` : ''}
   <div class="sets" data-ph="${run.pausedAt ? 'paused' : run.phase}">${sets}</div>
   <button class="addset" data-act="addSet" data-i="${vi}">${ic('plus').replace('<svg', '<svg ' + small)} Adicionar série</button>
@@ -2705,7 +2725,7 @@ function runDue(mode) {
     if (!quiet) { if (P0 === 'prepare') startSound(); else if (P0 === 'rest') { restEndSound(); buzz(); } else { beep(2); buzz(); } }
     if (P0 === 'prepare') run.sndDone = true;
     // contínuo: descanso → preparo → execução sozinhos. Sem contínuo: o fim do descanso/preparo espera o toque (tempo negativo + apito repetido)
-    if (!S.settings.continuous && (P0 === 'rest' || P0 === 'prepare')) { remindStart(endAt); moved = true; break; }
+    if (!S.settings.continuous && (P0 === 'rest' || (P0 === 'prepare' && !run.autoGo))) { remindStart(endAt); moved = true; break; }
     if (P0 === 'exec' && !S.settings.continuous) break;
     if (P0 === 'rest') run.sndDone = true;   // sem preparo, o descanso emenda na execução: o aviso do fim do descanso já tocou, não soma o som de início
     runNext(); moved = true;
@@ -2805,7 +2825,7 @@ const H = {
   startW: d => { const f = findW(d.id); if (run && run.phase !== 'done') return confirmBox('Já há um treino em andamento', 'Iniciar outro descarta o atual.', 'forceStart', {id: d.id}, 'Iniciar novo'); startRun(f.w, f.r.name); },
   forceStart: d => { closeModal(); const f = findW(d.id); run = null; startRun(f.w, f.r.name); },
   resume: () => { mediaStart(); if (run.pausedAt) { run.phaseStart += Date.now() - run.pausedAt; run.pausedAt = null; } view = {n: 'run'}; stack = [{n: 'home'}]; render(); },
-  rnext: () => runNext(), rbackBtn: () => runBack(),
+  rnext: () => manualNext(), rbackBtn: () => runBack(),
   pauseBtn: () => { if (run.pausedAt) { run.phaseStart += Date.now() - run.pausedAt; run.pausedAt = null; } else run.pausedAt = Date.now(); persistRun(); const sh = $('#sheet'); if (sh) sh.firstElementChild.innerHTML = sheetHtml(); },
   restPlus: () => { addTime(); },
   testRest: () => restEndSound(),
@@ -2948,8 +2968,11 @@ const H = {
   },
   delSet: d => { const e = run.exs[+d.i]; if (e.sets.length < 2) { closeSwipes(); return toast('Mantenha ao menos uma série'); } e.sets.splice(+d.j, 1); if (run.prevPtr && run.prevPtr[0] === +d.i) { if (run.prevPtr[1] === +d.j) run.prevPtr = null; else if (run.prevPtr[1] > +d.j) run.prevPtr = [run.prevPtr[0], run.prevPtr[1] - 1]; } if (run.exIdx === +d.i && run.setIdx > +d.j) run.setIdx--; toast('Série removida'); if (run.exIdx === +d.i && run.setIdx >= e.sets.length) run.setIdx = e.sets.length - 1; persistRun(); closeModal(); render(); },
   addSet: d => { const i = d && d.i != null ? +d.i : run.exIdx, e = run.exs[i]; if (e && lastBlock(e).kinds.length && !d.k) return menu('Adicionar série', [{t: 'Série com ' + (lastBlock(e).kinds[0].kind === 'drop' ? 'drop' : 'rest-pause') + ' (igual à última)', act: 'addSet', d: {i, k: 'kinds'}}, {t: 'Série normal', act: 'addSet', d: {i, k: 'plain'}}]); closeModal(); extraSet(i, d && d.k === 'kinds'); persistRun(); render(); },
-  noteEx: () => modal(`<h2>Nota</h2><textarea id="n_t" aria-label="Nota do exercício">${esc(viewEx().note)}</textarea><button class="btn primary block" data-act="saveNote">Salvar</button>`),
-  saveNote: () => { viewEx().note = val('n_t').trim(); persistRun(); closeModal(); render(); },
+  noteEx: () => { const e = viewEx(); modal(`<h2>Notas · ${esc(e.name)}</h2>
+    <div class="field"><label class="lbl" for="n_x">Nota do exercício (fica salva para os próximos treinos)</label><textarea id="n_x" placeholder="Ex.: polia na altura 7, banco no 3">${esc(S.exNotes[e.exId] || '')}</textarea></div>
+    <div class="field"><label class="lbl" for="n_t">Nota só deste treino</label><textarea id="n_t" placeholder="Ex.: ombro incomodou na 3ª série">${esc(e.note || '')}</textarea></div>
+    <button class="btn primary block" data-act="saveNote">Salvar</button>`); },
+  saveNote: () => { const e = viewEx(), x = val('n_x').trim(); if (x) S.exNotes[e.exId] = x; else delete S.exNotes[e.exId]; persist(); e.note = val('n_t').trim(); persistRun(); closeModal(); render(); },
   jumpEx: d => { const i = +d.i, e = run.exs[i], k = e.sets.findIndex(s => !s.done); if (k < 0) { run.look = i; render(); window.scrollTo(0, 0); return; }   // exercício feito: abre para ver e editar, sem mexer no treino
     run.look = null; run.exIdx = i; run.setIdx = k; setPhase(prepPh()); render(); },
   subEx: d => similarPick(run.exs[+d.i].exId, (id) => { const i = +d.i, old = run.exs[i]; const c = Object.assign({}, old.cfg, {exId: id, variant: pickPreset.variant || '', grip: pickPreset.grip || ''}); pickPreset = {}; const nr = buildRunEx(c); nr.sets = nr.sets.slice(0, 1).length ? Array.from({length: old.sets.length}, (_, k) => Object.assign({}, nr.sets[Math.min(k, nr.sets.length - 1)], {done: old.sets[k] ? old.sets[k].done : false})) : nr.sets; nr.note = old.note; run.exs[i] = nr; persistRun(); render(); toast('Trocado só neste treino'); }, run.exs[+d.i].grip, run.exs[+d.i].variant),
@@ -3306,7 +3329,7 @@ if (!inClaude() && navigator.storage && navigator.storage.persist) navigator.sto
 </script>
 
 <script>
-if (!window.Capacitor && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js?v=202611221429').catch(() => {});
+if (!window.Capacitor && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js?v=202611291733').catch(() => {});
 </script>
 </body>
 </html>

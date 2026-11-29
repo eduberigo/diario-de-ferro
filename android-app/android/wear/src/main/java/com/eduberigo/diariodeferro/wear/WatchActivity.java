@@ -23,6 +23,7 @@ import android.widget.Chronometer;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.TextClock;
 import android.widget.TextView;
 import com.google.android.gms.wearable.DataClient;
 import com.google.android.gms.wearable.DataEvent;
@@ -44,7 +45,9 @@ public class WatchActivity extends Activity {
     private static final int BG = 0xFF000000, TXT = 0xFFFFFFFF, MUTED = 0xFFB4BCC6, CARD = 0xFF23272E, HR = 0xFFFF5A5F;
     private static final double LB = 2.20462;   // o mesmo fator do app do celular
     private ScrollView scroll;
-    private LinearLayout acts, adj;
+    private LinearLayout acts, adj, rirBox;
+    private Button warmBtn;
+    private String rirFor = null;   // "ex|set" da série que acabou de ser feita, à espera do RIR
     private TextView label, name, pos, load, hrTv, idle, line2, status, stepTv, unitTv, screenTv;
     private EditText repsEd, wEd;
     private Chronometer chrono;
@@ -97,6 +100,14 @@ public class WatchActivity extends Activity {
         main.setPadding(dp(24), dp(26), dp(24), dp(48));
         scroll.addView(main, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        TextClock clock = new TextClock(this);
+        clock.setFormat24Hour("HH:mm");
+        clock.setFormat12Hour("HH:mm");
+        clock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        clock.setTextColor(MUTED);
+        clock.setGravity(Gravity.CENTER);
+        main.addView(clock, wrap());
+
         idle = text(15, MUTED, false);
         idle.setText("Nenhum treino em andamento.\nComece o treino no celular.");
         main.addView(idle);
@@ -126,6 +137,35 @@ public class WatchActivity extends Activity {
         acts.setOrientation(LinearLayout.VERTICAL);
         acts.setGravity(Gravity.CENTER_HORIZONTAL);
         main.addView(acts, full(8));
+
+        rirBox = new LinearLayout(this);
+        rirBox.setOrientation(LinearLayout.VERTICAL);
+        rirBox.setGravity(Gravity.CENTER_HORIZONTAL);
+        TextView rq = text(14, TXT, true);
+        rq.setText("RIR da série feita?");
+        rirBox.addView(rq, full(0));
+        String[][] rows = {{"0", "1", "2", "3"}, {"4", "5+", "?", "Pular"}};
+        for (String[] r : rows) {
+            LinearLayout line = new LinearLayout(this);
+            line.setOrientation(LinearLayout.HORIZONTAL);
+            for (String v : r) {
+                Button b = button(v, CARD, TXT, 15);
+                b.setOnClickListener(x -> pickRir(v));
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(46), 1f);
+                lp.setMargins(dp(2), 0, dp(2), 0);
+                line.addView(b, lp);
+            }
+            rirBox.addView(line, full(4));
+        }
+        rirBox.setVisibility(View.GONE);
+        main.addView(rirBox, full(8));
+
+        warmBtn = button("", CARD, TXT, 13);
+        warmBtn.setOnClickListener(v -> {
+            JSONObject st = WatchState.state, ww = st == null ? null : st.optJSONObject("w");
+            if (ww != null) act("warm|" + ww.optInt("ex") + "|" + ww.optInt("set"));
+        });
+        main.addView(warmBtn, full(6));
 
         adjBtn = button("Ajustar reps e carga", CARD, TXT, 14);
         adjBtn.setOnClickListener(v -> openAdj());
@@ -227,6 +267,9 @@ public class WatchActivity extends Activity {
         if (!on) {
             adjBtn.setVisibility(View.GONE);
             adj.setVisibility(View.GONE);
+            warmBtn.setVisibility(View.GONE);
+            rirBox.setVisibility(View.GONE);
+            rirFor = null;
             adjOpen = false;
             return;
         }
@@ -271,7 +314,14 @@ public class WatchActivity extends Activity {
                 final String id = o.optString("id", "");
                 boolean primary = o.optBoolean("primary", false);
                 Button btn = button(o.optString("label", ""), primary ? color : CARD, primary ? 0xFF111111 : TXT, primary ? 18 : 13);
-                btn.setOnClickListener(v -> act(id));
+                final JSONObject wNow = w;
+                btn.setOnClickListener(v -> {
+                    // Feito numa série de repetições (não aquecimento): depois de mandar, pergunta o RIR dela
+                    if ((id.equals("next") || id.startsWith("next:")) && wNow != null && "exec".equals(wNow.optString("phase")) && !wNow.optBoolean("time", false) && !wNow.optBoolean("warm", false))
+                        rirFor = wNow.optInt("ex") + "|" + wNow.optInt("set");
+                    act(id);
+                    render();
+                });
                 if (primary) {
                     LinearLayout.LayoutParams lp = full(0);
                     lp.height = dp(56);
@@ -290,6 +340,9 @@ public class WatchActivity extends Activity {
         }
 
         boolean canAdj = w != null && !w.optBoolean("time", false);
+        rirBox.setVisibility(rirFor != null ? View.VISIBLE : View.GONE);
+        warmBtn.setVisibility(canAdj && rirFor == null ? View.VISIBLE : View.GONE);
+        if (w != null) warmBtn.setText(w.optBoolean("warm", false) ? "Aquecimento: sim (tocar = válida)" : "Marcar como aquecimento");
         String key = w == null ? "" : w.optInt("ex", -1) + "/" + w.optInt("set", -1);
         if (!key.equals(adjKey)) adjOpen = false;   // mudou de série: fecha o ajuste
         adjBtn.setVisibility(canAdj && !adjOpen ? View.VISIBLE : View.GONE);
@@ -313,6 +366,13 @@ public class WatchActivity extends Activity {
         WatchState.MAIN.removeCallbacks(reload);   // se a atualização não chegar sozinha, busca o estado de novo
         WatchState.MAIN.postDelayed(reload, 1500L);
         WatchState.MAIN.postDelayed(reload, 3500L);
+    }
+
+    private void pickRir(String v) {
+        String f = rirFor;
+        rirFor = null;
+        if (f != null && !"Pular".equals(v)) act("rir|" + f + "|" + ("5+".equals(v) ? "5" : v));
+        render();
     }
 
     private void setChrono(JSONObject s) {
