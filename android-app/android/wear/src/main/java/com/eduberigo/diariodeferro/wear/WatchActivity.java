@@ -149,11 +149,11 @@ public class WatchActivity extends Activity {
             LinearLayout line = new LinearLayout(this);
             line.setOrientation(LinearLayout.HORIZONTAL);
             for (String v : r) {
-                Button b = button(v, CARD, TXT, 15);
-                b.setOnClickListener(x -> pickRir(v));
+                Button rb = button(v, CARD, TXT, 15);
+                rb.setOnClickListener(x -> pickRir(v));
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(46), 1f);
                 lp.setMargins(dp(2), 0, dp(2), 0);
-                line.addView(b, lp);
+                line.addView(rb, lp);
             }
             rirBox.addView(line, full(4));
         }
