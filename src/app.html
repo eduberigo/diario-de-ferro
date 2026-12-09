@@ -1,6 +1,6 @@
 <title>Diário de Ferro</title>
 <meta name="claude:viewport-fit-sides" content="cover">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap">
+<link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap" onload="this.onload=null;this.rel='stylesheet'">
 <style>
 /* Layout: app de uma coluna (máx. 560px), cabeçalho no topo, navegação fixa embaixo, folha de fase fixa durante o treino.
    Cores: anilhas de competição (IWF): verde 10, amarela 15, azul 20, vermelha 25 kg = fases do treino. */
@@ -9,7 +9,7 @@
   --fg:#14191f; --muted:#5b6672; --accent:#d8432c; --on-accent:#ffffff;
   --warmup:#2f9e5b; --prepare:#c99a06; --exec:#d8432c; --rest:#2f74c7;
   --danger:#c62f2f; --bodybase:#d3d9df; --bodymus:#b3bcc6;--m-fad:#d8432c;--m-rec:#e08a1e;--m-qua:#c9b200;--m-des:#2f9e5b;--m-enf:#7a6fc4; --shadow:0 -6px 24px rgba(20,25,31,.12);
-  --display:'Barlow Condensed','Arial Narrow',Arial,sans-serif;
+  --display:'Barlow Condensed','Arial Narrow','sans-serif-condensed',Arial,sans-serif;
   --body:'Barlow',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
 }
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
@@ -1986,7 +1986,7 @@ function natActDo(raw) {
   if (String(raw || '').startsWith('adj|')) { const [, r, k, ei, si] = String(raw).split('|'), e = run.exs[+ei], st = e && e.sets[+si]; remindStop(); if (st && e.type !== 'time') { st.reps = Math.max(0, Math.round(+r) || 0); st.kg = Math.max(0, Math.round((+k || 0) * 10000) / 10000); persistRun(); toast('Série ajustada no relógio'); } natLast = ''; clearTimeout(natT); natPush(); if (view.n === 'run') render(); return; }
   { const q = String(raw || '').split('|');
     if (q[0] === 'rir' || q[0] === 'warm') { const e = run.exs[+q[1]], st = e && e.sets[+q[2]];
-      if (st && q[0] === 'rir') { if (q[3] === '?') { st.rir = null; st.rirU = true; } else { st.rir = Math.max(0, Math.min(10, +q[3] || 0)); st.rirU = false; } toast('RIR ' + (q[3] === '?' ? '?' : st.rir) + ' · pelo relógio'); }
+      if (st && q[0] === 'rir') { if (q[3] === '?') { st.rir = null; st.rirU = true; } else { st.rir = Math.max(0, Math.min(10, +q[3] || 0)); st.rirU = false; } st.rirSet = true; toast('RIR ' + (q[3] === '?' ? '?' : st.rir) + ' · pelo relógio'); }
       if (st && q[0] === 'warm') H.togWarm({i: +q[1], j: +q[2]});
       persistRun(); natLast = ''; clearTimeout(natT); natPush(); if (view.n === 'run') render(); return; } }
   const [id, stamp] = String(raw || '').split(':');
@@ -1994,7 +1994,7 @@ function natActDo(raw) {
   if (id === 'tick') { runDue(1); natLast = ''; clearTimeout(natT); natPush(); if (view.n === 'run') render(); return; }
   runDue(2);   // põe o treino em dia antes de obedecer ao toque
   // o toque foi numa notificação atrasada (a fase já mudou sozinha): não aplica, só atualiza, para não pular nem reabrir série sem querer
-  if (stamp && +stamp !== run.phaseStart && (id === 'next' || id === 'back')) { natLast = ''; clearTimeout(natT); natPush(); if (view.n === 'run') render(); return; }
+  if (stamp && +stamp !== run.phaseStart && !(id === 'next' && run.autoGo && +stamp === run.autoFrom) && (id === 'next' || id === 'back')) { natLast = ''; clearTimeout(natT); natPush(); if (view.n === 'run') render(); return; }
   if (id === 'next') manualNext(); else if (id === 'back') runBack(); else if (id === 'pause') H.pauseBtn(); else if (id === 'plus') addTime();
   natLast = ''; clearTimeout(natT); natPush(); if (view.n === 'run') render();
 }
@@ -2063,6 +2063,7 @@ function natPayload() {
   // relógio: os dados da série em destaque e todos os botões (com Voltar em todas as fases, para navegar pelas séries)
   const n = setNo(ex, run.setIdx), tot = ex.sets.filter(x => !!x.warm === !!st.warm && (x.side || '') === (st.side || '') && !x.kind).length;
   o.w = {phase: isWaiting() ? 'wait-' + P : P, rirDef: S.settings.defaultRir, ex: run.exIdx, set: run.setIdx, name: exLabel(ex), pos: cardio ? 'Cardio' : cap1(n.txt), reps: +st.reps || 0, kg: +st.kg || 0, rir: st.rir ?? null, time: ex.type === 'time', cardio, secs: +st.secs || 0, warm: !!st.warm, exN: `${run.exIdx + 1}/${run.exs.length}`, tot};
+  if ((P === 'rest' || P === 'prepare') && run.prevPtr) { const pe = run.exs[run.prevPtr[0]], ps = pe && pe.sets[run.prevPtr[1]]; if (ps && ps.done && pe.type !== 'time' && !ps.warm) o.w.ask = {ex: run.prevPtr[0], set: run.prevPtr[1], name: exLabel(pe), rir: ps.rirU ? -1 : (ps.rir ?? S.settings.defaultRir), done: !!ps.rirSet}; }
   const W = {back: {id: 'back', label: 'Voltar'}, pause: {id: 'pause', label: 'Pausar'}}, PW = isWaiting() ? 'wait-' + P : P;
   o.wact = (pz ? [W.back, {id: 'pause', label: 'Continuar', primary: true}, {id: 'next', label: 'Próximo'}]
     : PW === 'rest' ? [W.back, {id: 'plus', label: '+15 s'}, W.pause, {id: 'next', label: 'Pular descanso', primary: true}]
@@ -2248,7 +2249,7 @@ function startRun(w, rname) {
 }
 function setPhase(p) {
   if (run.phase !== 'done') run.tot[run.phase] += elapsed();
-  const prev = run.phase; run.phase = p; run.phaseStart = Date.now(); run.pausedAt = null; run.fired = 0; run.look = null; if (p !== 'prepare') { run.prepOv = null; run.autoGo = false; }
+  const prev = run.phase; run.phase = p; run.phaseStart = Date.now(); run.pausedAt = null; run.fired = 0; run.look = null; run.autoFrom = null; if (p !== 'prepare') { run.prepOv = null; run.autoGo = false; }
   if (p === 'exec' && prev !== 'exec' && !run.sndDone) startSound();
   if (p !== prev) run.remind = null;
   if (p === 'prepare' && S.settings.sound && S.settings.countMode !== 'off' && audio && !natFn() && !natQuiet()) { try { ac(); holdAudio(curPrep() * 1000 + 3500); } catch (e) {} }
@@ -2335,14 +2336,15 @@ function addWork(i, j) {
 function manualNext() {
   if (!run || run.phase === 'done' || run.pausedAt) return runNext();
   const P = run.phase, waiting = isWaiting();
+  if (P === 'prepare' && run.autoGo) return runNext();   // segundo toque em Começar: não espera os 5 s
   if (P === 'prepare') {
     remindStop();
-    const rem = Math.max(1, curPrep()) * 1000 - elapsed();
+    const el = elapsed(), rem = Math.max(1, curPrep()) * 1000 - el;
     run.autoGo = true;
-    if (waiting || rem > 5200) { setPhase('prepare'); run.prepOv = 5; }
+    if (waiting || rem > 5200) run.prepOv = Math.round(el / 100) / 10 + 5;   // faltam 5 s, na mesma fase
     run.fired = 0; natKey = null; persistRun(); if (view.n === 'run') render(); else natPush(); return;
   }
-  if (P === 'rest' && waiting) { remindStop(); run.prepOv = 5; run.autoGo = true; return runNext(); }
+  if (P === 'rest' && waiting) { remindStop(); const from = run.phaseStart; run.prepOv = 5; run.autoGo = true; runNext(); if (run && run.phase === 'prepare') { run.autoFrom = from; persistRun(); } return; }
   return runNext();
 }
 function runNext() {
@@ -2404,12 +2406,12 @@ function sheetHtml() {
   const wait = isWaiting(), label = wait ? 'Hora de começar · toque em Começar' : {warmup: 'Aquecimento', prepare: 'Prepare-se!', exec: v.ex.type === 'time' ? 'Segure a posição' : 'Faça o exercício', rest: 'Descanso'}[P];
   const timeBlock = v.count
     ? `<span class="big num" id="pbig">${bigTxt(v)}</span><span class="cap"><i class="dot"></i>${label}${P === 'rest' && !wait ? ` · próxima: ${esc(curEx().name)}` : ''}</span>${restSplit() ? `<button class="peekbtn" data-act="peekNext">${run.peek ? '← Voltar ao exercício que terminou' : 'Ver o próximo exercício →'}</button>` : ''}`
-    : `<span class="tt">Vamos lá!</span><span class="cap"><i class="dot"></i>${label} <b class="num" id="pbig">${mmss(v.el)}</b></span>`;
+    : `<span class="big num" id="pbig">${mmss(v.el)}</span><span class="cap"><i class="dot"></i>${P === 'exec' ? 'Vamos lá! ' + label : label}</span>`;   // o cronômetro em destaque, sempre
   const back = (P === 'exec' || P === 'prepare' || P === 'rest') ? `<button class="btn ghost back" data-act="rbackBtn">Voltar</button>` : '';
   const extra = P === 'rest' || P === 'prepare' ? `<button class="ibsq" data-act="restPlus" aria-label="${P === 'rest' ? 'Mais 15 segundos de descanso' : 'Mais 10 segundos de preparo'}"><b class="disp">${P === 'rest' ? '+15' : '+10'}</b></button>` : '';
   const pz = `<button class="ibsq" data-act="pauseBtn" aria-label="${run.pausedAt ? 'Continuar' : 'Pausar'}">${ic(run.pausedAt ? 'play' : 'pause')}</button>`;
   let rirRow = '';
-  if (P === 'rest' && run.prevPtr) { const pe = run.exs[run.prevPtr[0]], ps = pe && pe.sets[run.prevPtr[1]]; if (ps && pe.type !== 'time' && !ps.warm) rirRow = `<div class="rirpick"><span>RIR da série que terminou:</span>${[0, 1, 2, 3, 4, 5].map(n => `<button class="${!ps.rirU && (ps.rir ?? -1) === n ? 'on' : ''}" data-act="rirPick" data-v="${n}">${n === 5 ? '5+' : n}</button>`).join('')}<button class="${ps.rirU ? 'on' : ''}" data-act="rirPick" data-v="u" aria-label="Não sei o RIR">?</button></div>`; }
+  if ((P === 'rest' || P === 'prepare') && run.prevPtr) { const pe = run.exs[run.prevPtr[0]], ps = pe && pe.sets[run.prevPtr[1]]; if (ps && ps.done && pe.type !== 'time' && !ps.warm) rirRow = `<div class="rirpick"><span>RIR da série que terminou:</span>${[0, 1, 2, 3, 4, 5].map(n => `<button class="${!ps.rirU && (ps.rir ?? -1) === n ? 'on' : ''}" data-act="rirPick" data-v="${n}">${n === 5 ? '5+' : n}</button>`).join('')}<button class="${ps.rirU ? 'on' : ''}" data-act="rirPick" data-v="u" aria-label="Não sei o RIR">?</button></div>`; }
   return `<div class="p-${P}" style="--ph:${v.color}"><div class="bar" id="pbar" style="width:${Math.round(v.prog * 100)}%"></div><div class="ph">${timeBlock}</div>${rirRow}<div class="row">${pz}${extra}${back}<button class="btn primary" data-act="rnext">${isWaiting() ? 'Começar' : P === 'rest' ? 'Pular' : P === 'prepare' ? 'Começar' : 'Próximo'}</button></div></div>`;
 }
 function runView() {
@@ -2631,6 +2633,7 @@ function exEditor(cfg, isNew, i) {
   <label class="chkrow"><input type="checkbox" id="e_tper" ${(cfg.tempoSets || []).some(Boolean) ? 'checked' : ''} data-act-change="tPer"> Cadência diferente em cada série</label><div id="tperlist"></div>`}
   ${GRIPS[cfg.exId] ? `<div class="field"><label for="e_grip" class="lbl">Pegada</label><select id="e_grip">${selOpts([['', 'Não definida']].concat(GRIPS[cfg.exId].map(g => [g, g])), cfg.grip || '')}</select></div>` : ''}
   <div class="field"><label for="e_var" class="lbl">Variação (ex.: Corda, Barra)</label><input type="text" id="e_var" value="${esc(cfg.variant || '')}" maxlength="30"></div>
+  ${time || editFor === 'run' ? '' : `<label class="chkrow"><input type="checkbox" id="e_uni" ${cfg.uni ? 'checked' : ''}> Um lado de cada vez (direito até o fim, depois o esquerdo)${isNew ? '' : '<span class="muted small" style="display:block">Nos combinados, vale para o grupo todo</span>'}</label>`}
   <button class="btn primary block" data-act="saveEx" data-new="${isNew ? 1 : 0}" data-i="${i ?? ''}">Salvar</button>`);
   editCfg = cfg; if (!time) { renderRir(); renderTPer(); }
   if (isCardio(l)) ['e_sets', 'e_prep'].forEach(id => { const el = document.getElementById(id); const box = el && (el.closest('.fr') || el.closest('.field')); if (box) box.hidden = true; });
@@ -2764,7 +2767,9 @@ const H = {
   delW: () => { const f = findW(view.id); f.r.workouts = f.r.workouts.filter(w => w.id !== f.w.id); persist(); closeModal(); back(); },
   addEx: () => pickEx(id => { editFor = null; exEditor(newCfg(id, findW(view.id).r, findW(view.id).w), true); }, undefined, items => { const f = findW(view.id); items.forEach(it => { pickPreset = {variant: it.v, grip: it.g}; f.w.exercises.push(newCfg(it.id, f.r, f.w)); }); persist(); render(); toast(items.length + ' exercícios adicionados'); }),
   pickDone: () => { rememberQuery(); const items = [...pickChosen.values()], cb = pickCb, many = pickMany; closeModal(); pickCb = null; pickMany = null; pickChosen.clear(); if (items.length === 1) { pickPreset = {variant: items[0].v, grip: items[0].g}; cb && cb(items[0].id); } else if (items.length) many(items); },
-  linkEx: d => { closeModal(); const w = findW(view.id).w, e = w.exercises[+d.i]; e.link = !e.link; persist(); render(); toast(e.link ? 'Combinado: fazem a mesma série, sem descanso entre eles' : 'Separado'); },
+  linkEx: d => { closeModal(); const w = findW(view.id).w, a = w.exercises, e = a[+d.i]; e.link = !e.link; let uniMsg = '';
+    if (e.link) { let s0 = +d.i, s1 = +d.i; while (s0 > 0 && a[s0 - 1].link) s0--; while (s1 < a.length - 1 && a[s1].link) s1++; const g = a.slice(s0, s1 + 1).filter(x => getEx(x.exId).type !== 'time'); if (g.some(x => x.uni) && !g.every(x => x.uni)) { g.forEach(x => { x.uni = true; }); uniMsg = ' · um lado de cada vez em todos'; } }
+    persist(); render(); toast(e.link ? 'Combinado: fazem a mesma série, sem descanso entre eles' + uniMsg : 'Separado'); },
   exMenu: d => menu('Exercício', [{t: 'Estatísticas e histórico', act: 'openEx', d: {id: findW(view.id).w.exercises[+d.i].exId, vk: vkey(findW(view.id).w.exercises[+d.i])}}, {t: 'Substituir', act: 'subW', d: {i: d.i}}, {t: 'Editar', act: 'editEx', d: {i: d.i}}, ...(+d.i < findW(view.id).w.exercises.length - 1 ? [{t: findW(view.id).w.exercises[+d.i].link ? 'Separar do próximo exercício' : 'Combinar com o próximo (mesma série, sem descanso)', act: 'linkEx', d: {i: d.i}}] : []), ...(getEx(findW(view.id).w.exercises[+d.i].exId).type === 'time' ? [] : [{t: findW(view.id).w.exercises[+d.i].uni ? 'Fazer os dois lados juntos' : 'Um lado de cada vez (direito até o fim, depois o esquerdo)', act: 'uniEx', d: {i: d.i}}]), {t: 'Mover para cima', act: 'moveEx', d: {i: d.i, dir: -1}}, {t: 'Mover para baixo', act: 'moveEx', d: {i: d.i, dir: 1}}, {t: 'Remover', act: 'rmEx', d: {i: d.i}, danger: 1}]),
   uniEx: d => { closeModal(); const a = findW(view.id).w.exercises, i = +d.i; let s0 = i, s1 = i; while (s0 > 0 && a[s0 - 1].link) s0--; while (s1 < a.length - 1 && a[s1].link) s1++; const on = !a[i].uni; for (let k = s0; k <= s1; k++) if (getEx(a[k].exId).type !== 'time') { if (on) a[k].uni = true; else delete a[k].uni; } persist(); render(); toast(on ? (s1 > s0 ? 'Combinados: rodadas seguidas, lado direito até o fim e depois o esquerdo' : 'Lado direito até o fim, depois o esquerdo') : 'Os dois lados juntos'); },
   editEx: d => { editFor = null; exEditor(JSON.parse(JSON.stringify(findW(view.id).w.exercises[+d.i])), false, +d.i); },
@@ -2798,8 +2803,12 @@ const H = {
     }
     c.variant = val('e_var').trim(); c.grip = val('e_grip');
     if (editFor === 'run') { const r = run.exs[editRunIdx]; const nr = buildRunEx(c); nr.note = r.note; const ri = editRunIdx; nr.sets.forEach((x, k) => { if (r.sets[k] && r.sets[k].done) nr.sets[k] = r.sets[k]; }); run.exs.splice(editRunIdx, 1, nr); editFor = null; persistRun(); closeModal(); render(); toast('Alterado só neste treino'); return; }
-    const a = findW(view.id).w.exercises;
+    const a = findW(view.id).w.exercises, uEl = document.getElementById('e_uni');
     if (+d.new) a.push(c); else a[+d.i] = c;
+    if (uEl && !!uEl.checked !== !!c.uni) {   // um lado de cada vez: nos combinados, o grupo inteiro muda junto
+      const i = +d.new ? a.length - 1 : +d.i; let s0 = i, s1 = i; while (s0 > 0 && a[s0 - 1].link) s0--; while (s1 < a.length - 1 && a[s1].link) s1++;
+      for (let k = s0; k <= s1; k++) if (getEx(a[k].exId).type !== 'time') { if (uEl.checked) a[k].uni = true; else delete a[k].uni; }
+    }
     persist(); closeModal(); render();
   },
   pickIt: d => { rememberQuery(); if (pickMany && $('#pfoot')) { const k = pkKey(d.id, d.v, d.g); if (pickChosen.has(k)) pickChosen.delete(k); else pickChosen.set(k, {id: d.id, v: d.v || '', g: d.g || ''}); const l = $('#plist'), y = l ? l.parentElement.scrollTop : 0; if (l) l.innerHTML = pickList(val('pq')); $('#pfoot').innerHTML = pickFoot(); if (l) l.parentElement.scrollTop = y; return; }

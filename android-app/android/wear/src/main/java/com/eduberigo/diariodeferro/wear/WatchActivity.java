@@ -47,7 +47,9 @@ public class WatchActivity extends Activity {
     private ScrollView scroll;
     private LinearLayout acts, adj, rirBox;
     private Button warmBtn;
-    private String rirFor = null;   // "ex|set" da série que acabou de ser feita, à espera do RIR
+    private String rirFor = null, rirSkip = null;   // "ex|set" da série feita que espera o RIR; a que já foi respondida/pulada
+    private long rirAt = 0L;
+    private TextView rirQ;
     private TextView label, name, pos, load, hrTv, idle, line2, status, stepTv, unitTv, screenTv;
     private EditText repsEd, wEd;
     private Chronometer chrono;
@@ -141,9 +143,9 @@ public class WatchActivity extends Activity {
         rirBox = new LinearLayout(this);
         rirBox.setOrientation(LinearLayout.VERTICAL);
         rirBox.setGravity(Gravity.CENTER_HORIZONTAL);
-        TextView rq = text(14, TXT, true);
-        rq.setText("RIR da série feita?");
-        rirBox.addView(rq, full(0));
+        rirQ = text(14, TXT, true);
+        rirQ.setText("RIR da série feita?");
+        rirBox.addView(rirQ, full(0));
         String[][] rows = {{"0", "1", "2", "3"}, {"4", "5+", "?", "Pular"}};
         for (String[] r : rows) {
             LinearLayout line = new LinearLayout(this);
@@ -158,7 +160,7 @@ public class WatchActivity extends Activity {
             rirBox.addView(line, full(4));
         }
         rirBox.setVisibility(View.GONE);
-        main.addView(rirBox, full(8));
+        main.addView(rirBox, main.indexOfChild(acts), full(8));   // acima dos botões: no preparo curto dá para responder sem rolar
 
         warmBtn = button("", CARD, TXT, 13);
         warmBtn.setOnClickListener(v -> {
@@ -317,8 +319,10 @@ public class WatchActivity extends Activity {
                 final JSONObject wNow = w;
                 btn.setOnClickListener(v -> {
                     // Feito numa série de repetições (não aquecimento): depois de mandar, pergunta o RIR dela
-                    if ((id.equals("next") || id.startsWith("next:")) && wNow != null && "exec".equals(wNow.optString("phase")) && !wNow.optBoolean("time", false) && !wNow.optBoolean("warm", false))
+                    if ((id.equals("next") || id.startsWith("next:")) && wNow != null && "exec".equals(wNow.optString("phase")) && !wNow.optBoolean("time", false) && !wNow.optBoolean("warm", false)) {
                         rirFor = wNow.optInt("ex") + "|" + wNow.optInt("set");
+                        rirAt = System.currentTimeMillis();
+                    }
                     act(id);
                     render();
                 });
@@ -340,6 +344,16 @@ public class WatchActivity extends Activity {
         }
 
         boolean canAdj = w != null && !w.optBoolean("time", false);
+        // RIR: o celular diz qual série feita falta avaliar (descanso e preparo, inclusive entre combinados); depois do Feito no relógio aparece na hora
+        JSONObject ask = w != null ? w.optJSONObject("ask") : null;
+        String askKey = ask != null ? ask.optInt("ex") + "|" + ask.optInt("set") : null;
+        if (askKey != null && !ask.optBoolean("done", false) && !askKey.equals(rirSkip)) rirFor = askKey;
+        else if (rirFor != null && System.currentTimeMillis() - rirAt > 4000L) rirFor = null;
+        if (rirFor != null) {
+            int cur = ask != null && rirFor.equals(askKey) ? ask.optInt("rir", -2) : -2;
+            String nm = ask != null && rirFor.equals(askKey) ? ask.optString("name", "") : "";
+            rirQ.setText((nm.isEmpty() ? "RIR da série feita?" : "RIR · " + nm) + (cur >= 0 ? "\n(agora " + (cur >= 5 ? "5+" : String.valueOf(cur)) + ")" : ""));
+        }
         rirBox.setVisibility(rirFor != null ? View.VISIBLE : View.GONE);
         warmBtn.setVisibility(canAdj && rirFor == null ? View.VISIBLE : View.GONE);
         if (w != null) warmBtn.setText(w.optBoolean("warm", false) ? "Aquecimento: sim (tocar = válida)" : "Marcar como aquecimento");
@@ -371,6 +385,7 @@ public class WatchActivity extends Activity {
     private void pickRir(String v) {
         String f = rirFor;
         rirFor = null;
+        rirSkip = f;
         if (f != null && !"Pular".equals(v)) act("rir|" + f + "|" + ("5+".equals(v) ? "5" : v));
         render();
     }
