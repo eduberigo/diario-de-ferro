@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="theme-color" content="#12161b">
-<script>window.FERRO_BUILD = '202612092334';</script>
+<script>window.FERRO_BUILD = '202612092341';</script>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -652,6 +652,14 @@ function norm(o) {
   if (o.equip === undefined) o.equip = null;
   o.customEx = o.customEx || [];
   o.customEx.forEach(e => { e.eq = e.eq || []; });
+  // correção de 09/12/2026: secundários dos dois exercícios criados no app; a barra fixa no graviton é assistida
+  o.fixes = o.fixes || [];
+  if (!o.fixes.includes('cx-1209')) {
+    const t = o.customEx.find(e => e.id === 'c-vm5nixlz1w'), bf = o.customEx.find(e => e.id === 'c-3rv5dw1uji');
+    if (t && !(t.secondary || []).length) t.secondary = ['Ombros'];
+    if (bf) { if (!(bf.secondary || []).length) bf.secondary = ['Bíceps', 'Trapézio']; bf.assist = true; }
+    if (t || bf) { o.fixes.push('cx-1209'); normFixed = true; }
+  }
   o.exNotes = o.exNotes || {};
   if (o.exNotes['remada-sentada']) { o.exNotes['d-remada-cross'] = [o.exNotes['d-remada-cross'], o.exNotes['remada-sentada']].filter(Boolean).join('\n'); delete o.exNotes['remada-sentada']; }
   (o.routines || []).forEach(r => r.workouts.forEach(w => w.exercises.forEach(migEx)));
@@ -660,8 +668,10 @@ function norm(o) {
   (o.routines || []).forEach(r => r.workouts.forEach(w => w.exercises.forEach(e => { if (!Array.isArray(e.rir) || e.rir.length !== e.sets) e.rir = Array(e.sets).fill(o.settings.defaultRir); })));
   return o;
 }
+let normFixed = false;
 let S = lsGet(LS + '.state') || seed();
 norm(S);
+if (normFixed) { S.updatedAt = Date.now(); lsSet(LS + '.state', S); }
 let sessions = lsGet(LS + '.sessions') || [];
 sessions.forEach(migSess);
 const NAT = !!(window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.LocalNotifications);
@@ -673,6 +683,9 @@ if (run && run.phase !== 'done' && !run.pausedAt) run.pausedAt = run.heartbeat |
 if (run) run.exs.forEach(e => { migEx(e); migEx(e.cfg); });
 
 function getEx(id) { id = ID_ALIAS[id] || id; if (GALIAS[id]) id = GALIAS[id].id; return LIB.find(e => e.id === id) || ((typeof S !== 'undefined' && S && S.customEx) || []).find(e => e.id === id) || {id, name: 'Exercício removido', type: 'reps', primary: [], secondary: []}; }
+const bwKg = () => +(S.profile && S.profile.weightKg) || +S.settings.weightKg || 80;
+/* exercício assistido (graviton, elástico): o peso ajuda, então a carga que conta é o peso do corpo menos a ajuda */
+const effKg = (exId, kg) => getEx(exId).assist ? Math.max(0, bwKg() - (+kg || 0)) : (+kg || 0);
 const allEx = () => LIB.concat(S.customEx).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
 const tileOf = ex => { const g = (ex.primary || [])[0]; return `<span class="tile sm" style="background:${GRP[g] || '#5b6672'}">${esc(ex.name.replace(/[^A-Za-zÀ-ú ]/g, '').split(' ').filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase())}</span>`; };
 
@@ -1124,7 +1137,7 @@ const MEAS = [['pescoco','Pescoço'],['ombros','Ombros'],['peitoral','Peitoral']
 function groupTotals(exs) {
   const m = {}, get = g => (m[g] = m[g] || {g, sets: 0, ind: 0, vol: 0});
   exs.forEach(e => {
-    const l = getEx(e.exId), vol = l.type === 'time' ? 0 : e.sets * avg(e.repsMin, e.repsMax) * avg(e.kgMin, e.kgMax);
+    const l = getEx(e.exId), vol = l.type === 'time' ? 0 : e.sets * avg(e.repsMin, e.repsMax) * effKg(e.exId, avg(e.kgMin, e.kgMax));
     if (!l.primary.length) return;
     if (isCardio(l)) { get('Cardio').min = (get('Cardio').min || 0) + e.sets * e.secs / 60; return; }
     const main = get(l.primary[0]); main.sets += e.sets; main.vol += vol;
@@ -1140,7 +1153,7 @@ function last7() {
     const k = e.exId + '|' + (e.variant || '') + '|' + (e.grip || ''), o = per[k] = per[k] || {name: exLabel(e), sets: 0, vol: 0, days: [], cardio: isCardio(e), secs: 0};
     if (o.cardio) n.forEach(x => { o.secs += x.actual || x.secs || 0; });
     const dd = new Date(s.date), dl = dd.toLocaleDateString('pt-BR', {weekday: 'short'}).replace('.', '') + ' ' + pad(dd.getDate()) + '/' + pad(dd.getMonth() + 1); if (!o.days.includes(dl)) o.days.push(dl);
-    o.sets += n.length; n.forEach(x => { if (x.reps != null) o.vol += x.reps * (x.kg || 0); });
+    o.sets += n.length; n.forEach(x => { if (x.reps != null) o.vol += x.reps * effKg(e.exId, x.kg); });
   }));
   return Object.values(per).sort((a, b) => b.sets - a.sets);
 }
@@ -1599,6 +1612,16 @@ function kcalHR(hr, durMs) {
   return Math.max(0, Math.round(perMin * durMs / 60000));
 }
 /* ---------- utilidades extras ---------- */
+function cxForm(e) {
+  const ed = !!e; e = e || {name: '', type: 'reps', primary: [MUSC.find(m => pickSel.has(m)) || MUSC[0]], secondary: [], eq: []};
+  return `<h2>${ed ? 'Editar exercício' : 'Novo exercício'}</h2><div class="field"><label class="lbl" for="c_name">Nome</label><input type="text" id="c_name" maxlength="60" value="${esc(e.name)}"></div>
+  <div class="field"><label class="lbl" for="c_type">Tipo</label><select id="c_type">${selOpts([['reps', 'Repetições e carga'], ['time', 'Tempo']], e.type)}</select></div>
+  <div class="field"><label class="lbl" for="c_m1">Músculo principal</label><select id="c_m1">${MUSC.map(m => `<option ${m === e.primary[0] ? 'selected' : ''}>${m}</option>`).join('')}</select></div>
+  <div class="field"><span class="lbl">Músculos secundários (opcional)</span><div style="display:flex;flex-wrap:wrap;gap:8px 16px">${MUSC.filter(m => m !== 'Cardio').map(m => `<label class="chkrow"><input type="checkbox" class="c_m2" value="${m}" ${(e.secondary || []).includes(m) ? 'checked' : ''}>${m}</label>`).join('')}</div></div>
+  <div class="field"><label class="lbl" for="c_eq">Equipamento</label><select id="c_eq"><option value="">Sem equipamento</option>${EQUIP.map(q => `<option value="${q.id}" ${(e.eq || [])[0] === q.id ? 'selected' : ''}>${q.name}</option>`).join('')}</select></div>
+  <label class="chkrow" style="margin:4px 0 12px"><input type="checkbox" id="c_assist" ${e.assist ? 'checked' : ''}><span>Assistido: o peso ajuda (graviton, elástico). Menos peso = mais difícil</span></label>
+  <button class="btn primary block" data-act="doCustom" data-id="${ed ? e.id : ''}">${ed ? 'Salvar' : 'Criar'}</button>`;
+}
 const selOpts = (list, cur) => list.map(([v, l]) => `<option value="${v}" ${String(v) === String(cur) ? 'selected' : ''}>${l}</option>`).join('');
 function lineChart(pts, unit) {
   if (pts.length < 2) return `<div class="empty">${pts.length ? 'Faça mais um registro para ver a evolução.' : 'Sem dados no período.'}</div>`;
@@ -1667,11 +1690,12 @@ function musclesView() {
 /* ---------- página do exercício ---------- */
 const MET_INFO = {vol: ['Volume total', 'Soma de repetições × carga de todas as séries do dia.'], rm: ['1RM estimado', 'Estimativa da carga máxima para uma única repetição, pela fórmula de Epley: carga × (1 + repetições ÷ 30). Usa a melhor série do dia.'], kg: ['Carga', 'Maior carga usada no dia.'], reps: ['Repetições', 'Total de repetições feitas no dia.'], secs: ['Tempo total', 'Soma do tempo das séries no dia.']};
 function exSessions(exId) { return sessions.filter(s => (s.exercises || []).some(e => e.exId === exId)).map(s => ({s, es: s.exercises.filter(e => e.exId === exId)})).sort((a, b) => b.s.date.localeCompare(a.s.date)); }
-function exMetric(sets, m) {
+function exMetric(sets, m, exId) {
   const d = sets.filter(x => vset(x) && x.reps != null); if (!d.length) return null;
-  if (m === 'vol') return d.reduce((a, x) => a + x.reps * (x.kg || 0), 0);
-  if (m === 'rm') return Math.max(...d.map(x => x.reps <= 1 ? (x.kg || 0) : (x.kg || 0) * (1 + x.reps / 30)));
-  if (m === 'kg') return Math.max(...d.map(x => x.kg || 0));
+  const k = x => exId ? effKg(exId, x.kg) : (x.kg || 0);   // assistido: peso do corpo menos a ajuda
+  if (m === 'vol') return d.reduce((a, x) => a + x.reps * k(x), 0);
+  if (m === 'rm') return Math.max(...d.map(x => x.reps <= 1 ? k(x) : k(x) * (1 + x.reps / 30)));
+  if (m === 'kg') return Math.max(...d.map(k));
   return d.reduce((a, x) => a + x.reps, 0);
 }
 function exerciseView() {
@@ -1685,7 +1709,7 @@ function exerciseView() {
   if (tab === 'stats') {
     const metrics = time ? ['secs'] : ['vol', 'rm', 'kg', 'reps'], m = metrics.includes(view.metric) ? view.metric : metrics[0];
     const lbU = S.settings.chartLb && !['reps', 'secs'].includes(m), per = {'30': 30, '90': 90, '365': 365}[view.period] || 0, lim = per ? Date.now() - per * 864e5 : 0;
-    const val = (sets, mm) => time ? (sets.some(z => z.done) ? sets.filter(z => z.done).reduce((a, z) => a + (z.secs || 0), 0) : null) : exMetric(sets, mm);
+    const val = (sets, mm) => time ? (sets.some(z => z.done) ? sets.filter(z => z.done).reduce((a, z) => a + (z.secs || 0), 0) : null) : exMetric(sets, mm, l.assist ? l.id : null);
     const pts = list.slice().reverse().filter(x => new Date(x.s.date).getTime() >= lim).map(x => { const v = val(x.es.flatMap(e => e.sets), m); return v == null ? null : {t: new Date(x.s.date).getTime(), v: lbU ? v * LB : v}; }).filter(Boolean);
     const unit = m === 'reps' ? 'reps' : m === 'secs' ? 's' : (lbU ? 'lb' : 'kg');
     const rec = mm => { let best = null; list.forEach(x => { const v = val(x.es.flatMap(e => e.sets), mm); if (v != null && (!best || v > best.v)) best = {v, d: x.s.date}; }); return best; };
@@ -1695,7 +1719,7 @@ function exerciseView() {
     ${time ? '' : `<div class="seg" style="max-width:180px;margin-top:10px"><button data-act="exUnit" data-u="kg" class="${!S.settings.chartLb ? 'on' : ''}">kg</button><button data-act="exUnit" data-u="lb" class="${S.settings.chartLb ? 'on' : ''}">lb</button></div>`}
     <div class="card" style="padding:12px;margin-top:10px">${lineChart(pts, unit)}</div>
     <div class="chips" style="margin-top:12px">${metrics.map(k => `<button class="gchip ${k === m ? 'on' : ''}" data-act="exMetric" data-m="${k}">${MET_INFO[k][0]}</button>`).join('')}</div>
-    <p style="margin:12px 0 0"><b>${MET_INFO[m][0]}</b><br><span class="muted">${MET_INFO[m][1]}</span></p>
+    <p style="margin:12px 0 0"><b>${MET_INFO[m][0]}</b><br><span class="muted">${MET_INFO[m][1]}</span></p>${l.assist && m !== 'reps' ? `<p class="muted small" style="margin:8px 0 0">Exercício assistido: nas contas, a carga é o seu peso (${fmtN(bwKg())} kg) menos a ajuda do aparelho. Menos ajuda = número maior.</p>` : ''}
     <div class="sec"><h2>Recordes pessoais</h2><div class="card">${recs.map(([t, r, fm]) => `<div class="set" style="align-items:center"><div class="t"><b>${t}</b><span class="muted small">${r ? fmtDate(r.d) : 'Sem registro'}</span></div><b class="num" style="font-size:18px">${r ? fm(r.v) : '—'}</b></div>`).join('')}</div></div>`;
   } else if (tab === 'instr') {
     body = `<div class="field"><label class="lbl" for="exnote">Suas instruções e dicas</label><textarea id="exnote" style="min-height:160px" placeholder="Ex.: ajuste do banco, pegada, cuidados com a postura">${esc(S.exNotes[view.id] || '')}</textarea></div><button class="btn primary block" style="margin-top:10px" data-act="saveExNote">Salvar</button>
@@ -1739,7 +1763,7 @@ function syncDraft() {
 }
 function saveDraft() {
   syncDraft(); const d = draft; let reps = 0, vol = 0, sets = 0;
-  d.exercises.forEach(e => e.sets.forEach(s => { if (s.warm) return; sets++; if (s.reps != null) { reps += s.reps; vol += s.reps * (s.kg || 0); } }));
+  d.exercises.forEach(e => e.sets.forEach(s => { if (s.warm) return; sets++; if (s.reps != null) { reps += s.reps; vol += s.reps * effKg(e.exId, s.kg); } }));
   d.sets = sets; d.reps = reps; d.volume = vol;
   const cs = d.exercises.filter(isCardio).flatMap(e => e.sets.filter(x => !x.warm)), allC = d.exercises.length > 0 && d.exercises.every(isCardio);
   const cSecs = cs.reduce((a, x) => a + (x.actual || x.secs || 0), 0), cK = cs.reduce((a, x) => a + (x.kcal || 0), 0);
@@ -2439,7 +2463,7 @@ function runView() {
     const tp = s.tempo && s.tempo !== ex.tempo ? `<span class="chipm">${s.tempo}</span>` : '';
     const warmBtn = ex.type === 'time' ? '' : `<button class="wtag ${s.warm ? 'on' : ''}" data-act="togWarm" data-i="${vi}" data-j="${i}" aria-pressed="${!!s.warm}" aria-label="Série de aquecimento">${s.warm ? 'Aquec.' : 'Válida'}</button>`;
     const body = ex.type === 'time' ? (isCardio(ex) ? `<span><span>${fmtHms(s.done && s.actual ? s.actual : s.secs)}</span><small>${s.done ? 'feito' : 'duração'}</small></span>${s.km != null ? `<span><span>${fmtN(Math.round(s.km * 100) / 100)}</span><small>${cardioExtra(s) ? cardioExtra(s) + ' · ' : ''}km · ${fmtN(Math.round(s.km / MI * 100) / 100)} mi${paceTxt(s.done && s.actual ? s.actual : s.secs, s.km) ? ' · ' + paceTxt(s.done && s.actual ? s.actual : s.secs, s.km) : ''}</small></span>` : ''}` : `<span ${qa('secs')}><span>${s.secs}</span><small>s</small></span>`)
-      : `<div class="sgrid" style="--fs:${fs}px"><span ${qa('kg')} aria-label="Editar carga em kg"><b>${kgT}</b><small>kg</small></span><span ${qa('lb')} aria-label="Editar carga em libras"><b>${lbT}</b><small>lb</small></span><span class="sx" aria-hidden="true">×</span><span ${qa('reps')} aria-label="Editar repetições"><b>${rT}</b><small>reps</small></span></div><div class="smeta">${s.warm ? '<span class="chipm">Aquecimento</span>' : `<span class="chipm">RIR ${s.rirU ? '?' : s.rir ?? S.settings.defaultRir}</span>`}${s.rest != null && s.rest !== ex.rest && !(ex.sets[i + 1] && ex.sets[i + 1].kind) ? `<span class="chipm">desc. ${s.rest} s</span>` : ''}${s.kind ? `<span class="chipm" style="border-color:var(--accent);color:var(--accent)">${s.kind === 'drop' ? 'Drop' : 'Rest-pause'} ${s.kn || ''}</span>` : ''}${tp}<span style="flex:1"></span>${warmBtn}</div>`;
+      : `<div class="sgrid" style="--fs:${fs}px"><span ${qa('kg')} aria-label="Editar carga em kg"><b>${kgT}</b><small>kg</small></span><span ${qa('lb')} aria-label="Editar carga em libras"><b>${lbT}</b><small>lb</small></span><span class="sx" aria-hidden="true">×</span><span ${qa('reps')} aria-label="Editar repetições"><b>${rT}</b><small>reps</small></span></div><div class="smeta">${s.warm ? '<span class="chipm">Aquecimento</span>' : `<span class="chipm">RIR ${s.rirU ? '?' : s.rir ?? S.settings.defaultRir}</span>`}${getEx(ex.exId).assist ? '<span class="chipm">Peso = ajuda</span>' : ''}${s.rest != null && s.rest !== ex.rest && !(ex.sets[i + 1] && ex.sets[i + 1].kind) ? `<span class="chipm">desc. ${s.rest} s</span>` : ''}${s.kind ? `<span class="chipm" style="border-color:var(--accent);color:var(--accent)">${s.kind === 'drop' ? 'Drop' : 'Rest-pause'} ${s.kn || ''}</span>` : ''}${tp}<span style="flex:1"></span>${warmBtn}</div>`;
     return `<div class="swrap sset"><div class="sacts"><button class="sa3" data-act="delSet" data-i="${vi}" data-j="${i}">Excluir</button></div><div class="setline ${cls}${s.warm ? ' wset' : ''}" data-swipe="1"><span class="sn${s.warm || s.kind ? ' snw' : ''}">${setNo(ex, i).sn}</span><div class="setcard ${ex.type === 'time' ? '' : 'sc2'}" role="button" tabindex="0" style="cursor:pointer" data-act="editSet" data-i="${vi}" data-j="${i}" aria-label="Detalhes: ${setNo(ex, i).txt}">${body}</div></div></div>`;
   }).join('');
   const list = run.exs.map((e, i) => {
@@ -2465,7 +2489,7 @@ function runView() {
 }
 function runStats() {
   const tot = curTot(); let done = 0, total = 0, reps = 0, vol = 0;
-  run.exs.forEach(e => e.sets.forEach(s => { total++; if (s.done) { done++; if (!s.warm && e.type !== 'time') { reps += s.reps; vol += s.reps * s.kg; } } }));
+  run.exs.forEach(e => e.sets.forEach(s => { total++; if (s.done) { done++; if (!s.warm && e.type !== 'time') { reps += s.reps; vol += s.reps * effKg(e.exId, s.kg); } } }));
   // calorias informadas no cardio substituem a estimativa daquele tempo (desconto limitado ao tempo de execução cronometrado)
   let given = 0, est = 0; run.exs.forEach(e => { if (isCardio(e)) e.sets.forEach(x => { if (x.done && x.kcal > 0) { given += x.kcal; est += MET.exec * rate() * ((x.actual || x.secs || 0) / 3600); } }); });
   const execK = MET.exec * rate() * ((tot.exec || 0) / 3600);
@@ -2491,7 +2515,7 @@ function summaryView() {
   const allDone = run.exs.every(e => e.sets.every(x => x.done));
   return `<div class="top"><h1>${allDone ? 'Treino concluído' : 'Treino encerrado'}</h1></div><p class="muted">${esc([run.routine, run.name].filter(Boolean).join(' · '))} · ${fmtDate(new Date(run.startedAt).toISOString())}</p><button class="btn block" data-act="resumeRun" style="margin-bottom:10px">${ic('back')} Voltar ao treino</button><p class="muted small" style="margin-top:0">Confira as séries antes de salvar: toque numa série para corrigir carga, reps ou RIR; em Válida/Aquec. para marcar o aquecimento.</p>
   ${statsBody(r)}
-  <div class="sec"><h2>Exercícios</h2>${run.exs.map(e => { const d = e.sets.filter(x => x.done); const vol = d.reduce((a, x) => a + (x.reps || 0) * (x.kg || 0), 0); return `<div class="card" style="padding:10px 14px;margin-bottom:10px"><div style="display:flex;gap:10px;align-items:center">${tileOf(getEx(e.exId))}<b style="flex:1;min-width:0">${esc(exLabel(e))}</b><span class="muted small num">${d.length}/${e.sets.length} séries</span></div>${e.sets.map((x, j) => x.done ? `<div class="swrap sset hsw"><div class="sacts"><button class="sa3" data-act="delSet" data-i="${run.exs.indexOf(e)}" data-j="${j}">Excluir</button></div><div class="hset" data-swipe="1"><span class="sn" style="width:26px;height:26px;font-size:13px">${setNo(e, j).sn}</span><span style="flex:1;cursor:pointer" role="button" tabindex="0" data-act="editSet" data-i="${run.exs.indexOf(e)}" data-j="${j}" aria-label="Corrigir ${setNo(e, j).txt}">${x.reps != null ? `<b>${fmtN(x.kg)}</b> kg <span class="muted small">(${f1(x.kg * LB)} lb)</span> × <b>${fmtN(x.reps)}</b>${!x.warm ? ` <span class="muted small">· RIR ${x.rirU || x.rir == null ? '?' : x.rir}</span>` : ''}` : isCardio(e) ? `<b>${fmtHms(x.actual || x.secs)}</b>${x.km != null ? ` · <b>${kmMiTxt(x.km)}</b> <span class="muted small">${paceTxt(x.actual || x.secs, x.km)}</span>` : ''}${cardioExtra(x) ? ` <span class="muted small">· ${cardioExtra(x)}</span>` : ''}` : `<b>${x.secs}</b> s`}</span>${e.type === 'time' ? '' : `<button class="wtag ${x.warm ? 'on' : ''}" data-act="togWarm" data-i="${run.exs.indexOf(e)}" data-j="${j}" aria-pressed="${!!x.warm}">${x.warm ? 'Aquec.' : 'Válida'}</button>`}</div></div>` : '').join('')}<button class="addset" data-act="sumAddSet" data-i="${run.exs.indexOf(e)}">+ Série</button>${vol ? `<div class="muted small" style="padding-top:6px">Volume: ${kgLb(vol)}</div>` : ''}</div>`; }).join('')}</div>
+  <div class="sec"><h2>Exercícios</h2>${run.exs.map(e => { const d = e.sets.filter(x => x.done); const vol = d.reduce((a, x) => a + (x.reps || 0) * effKg(e.exId, x.kg), 0); return `<div class="card" style="padding:10px 14px;margin-bottom:10px"><div style="display:flex;gap:10px;align-items:center">${tileOf(getEx(e.exId))}<b style="flex:1;min-width:0">${esc(exLabel(e))}</b><span class="muted small num">${d.length}/${e.sets.length} séries</span></div>${e.sets.map((x, j) => x.done ? `<div class="swrap sset hsw"><div class="sacts"><button class="sa3" data-act="delSet" data-i="${run.exs.indexOf(e)}" data-j="${j}">Excluir</button></div><div class="hset" data-swipe="1"><span class="sn" style="width:26px;height:26px;font-size:13px">${setNo(e, j).sn}</span><span style="flex:1;cursor:pointer" role="button" tabindex="0" data-act="editSet" data-i="${run.exs.indexOf(e)}" data-j="${j}" aria-label="Corrigir ${setNo(e, j).txt}">${x.reps != null ? `<b>${fmtN(x.kg)}</b> kg <span class="muted small">(${f1(x.kg * LB)} lb)</span> × <b>${fmtN(x.reps)}</b>${!x.warm ? ` <span class="muted small">· RIR ${x.rirU || x.rir == null ? '?' : x.rir}</span>` : ''}` : isCardio(e) ? `<b>${fmtHms(x.actual || x.secs)}</b>${x.km != null ? ` · <b>${kmMiTxt(x.km)}</b> <span class="muted small">${paceTxt(x.actual || x.secs, x.km)}</span>` : ''}${cardioExtra(x) ? ` <span class="muted small">· ${cardioExtra(x)}</span>` : ''}` : `<b>${x.secs}</b> s`}</span>${e.type === 'time' ? '' : `<button class="wtag ${x.warm ? 'on' : ''}" data-act="togWarm" data-i="${run.exs.indexOf(e)}" data-j="${j}" aria-pressed="${!!x.warm}">${x.warm ? 'Aquec.' : 'Válida'}</button>`}</div></div>` : '').join('')}<button class="addset" data-act="sumAddSet" data-i="${run.exs.indexOf(e)}">+ Série</button>${vol ? `<div class="muted small" style="padding-top:6px">Volume: ${kgLb(vol)}</div>` : ''}</div>`; }).join('')}</div>
   <div class="sec"><h2>Frequência cardíaca${run.hrLog && run.hrLog.length ? '' : ' (opcional)'}</h2><div class="card" style="padding:14px;display:flex;flex-direction:column;gap:8px">${(() => { const h = hrAvgIn(run.startedAt, Date.now() + 1); return `<label class="uf"><input type="text" inputmode="numeric" id="hr_avg" placeholder="Média do relógio" aria-label="Frequência cardíaca média" value="${h || ''}"><span>bpm</span></label><span class="muted small">${h ? `Medida pelo relógio durante o treino (${run.hrLog.length} leituras, máxima ${Math.max(...run.hrLog.map(x => x[1]))} bpm). Pode corrigir. ` : ''}Com a frequência cardíaca, as calorias passam a ser calculadas por ela (precisa da idade na aba Corpo).</span>`; })()}</div></div>
   <div style="display:flex;flex-direction:column;gap:10px;margin-top:20px"><button class="btn primary block" data-act="saveRun">Salvar no histórico</button><button class="btn block danger" data-act="discardRun">Descartar</button></div>`;
 }
@@ -2829,8 +2853,15 @@ const H = {
   togG: (d, el) => { const g = d.g; if (pickSel.has(g)) pickSel.delete(g); else pickSel.add(g); el.classList.toggle('on', pickSel.has(g)); el.setAttribute('aria-pressed', pickSel.has(g)); const b = $('#pn'); if (b) b.disabled = !pickSel.size; },
   pickNext: () => pickStep2(), pickBack: () => pickGroups(),
   pickAllTog: () => { const q = val('pq'); pickAll = !pickAll; pickStep2(); const e = $('#pq'); if (e) { e.value = q; $('#plist').innerHTML = pickList(q); } },
-  newCustom: () => modal(`<h2>Novo exercício</h2><div class="field"><label class="lbl" for="c_name">Nome</label><input type="text" id="c_name" maxlength="60"></div><div class="field"><label class="lbl" for="c_type">Tipo</label><select id="c_type"><option value="reps">Repetições e carga</option><option value="time">Tempo</option></select></div><div class="field"><label class="lbl" for="c_m1">Músculo principal</label><select id="c_m1">${MUSC.map(m => `<option ${pickSel.has(m) ? 'selected' : ''}>${m}</option>`).join('')}</select></div><div class="field"><label class="lbl" for="c_m2">Músculo secundário (opcional)</label><select id="c_m2"><option value="">Nenhum</option>${MUSC.map(m => `<option>${m}</option>`).join('')}</select></div><div class="field"><label class="lbl" for="c_eq">Equipamento</label><select id="c_eq"><option value="">Sem equipamento</option>${EQUIP.map(e => `<option value="${e.id}">${e.name}</option>`).join('')}</select></div><button class="btn primary block" data-act="doCustom">Criar</button>`),
-  doCustom: () => { const n = val('c_name').trim(); if (!n) return; const e = {id: 'c-' + uid(), name: n, type: val('c_type'), primary: [val('c_m1')], secondary: val('c_m2') ? [val('c_m2')] : [], eq: val('c_eq') ? [val('c_eq')] : []}; S.customEx.push(e); persist(); const cb = pickCb; pickCb = null; closeModal(); cb && cb(e.id); },
+  newCustom: () => modal(cxForm(null)),
+  editCx: d => { closeModal(); const e = S.customEx.find(x => x.id === d.id); if (e) modal(cxForm(e)); },
+  doCustom: d => {
+    const n = val('c_name').trim(); if (!n) return toast('Dê um nome ao exercício');
+    const p1 = val('c_m1'), f = {name: n, type: val('c_type'), primary: [p1], secondary: [...document.querySelectorAll('.c_m2:checked')].map(x => x.value).filter(m => m !== p1), eq: val('c_eq') ? [val('c_eq')] : []};
+    const as = !!(document.getElementById('c_assist') || {}).checked && f.type !== 'time';
+    if (d.id) { const e = S.customEx.find(x => x.id === d.id); if (!e) return closeModal(); Object.assign(e, f); if (as) e.assist = true; else delete e.assist; persist(); closeModal(); render(); toast('Exercício salvo'); return; }
+    const e = Object.assign({id: 'c-' + uid()}, f); if (as) e.assist = true; S.customEx.push(e); persist(); const cb = pickCb; pickCb = null; closeModal(); cb && cb(e.id);
+  },
   startW: d => { const f = findW(d.id); if (run && run.phase !== 'done') return confirmBox('Já há um treino em andamento', 'Iniciar outro descarta o atual.', 'forceStart', {id: d.id}, 'Iniciar novo'); startRun(f.w, f.r.name); },
   forceStart: d => { closeModal(); const f = findW(d.id); run = null; startRun(f.w, f.r.name); },
   resume: () => { mediaStart(); if (run.pausedAt) { run.phaseStart += Date.now() - run.pausedAt; run.pausedAt = null; } view = {n: 'run'}; stack = [{n: 'home'}]; render(); },
@@ -3063,7 +3094,7 @@ const H = {
   exTab: d => { view.tab = d.t; render(); },
   exMetric: d => { view.metric = d.m; render(); },
   exUnit: d => { S.settings.chartLb = d.u === 'lb'; persist(); render(); },
-  exMenu2: d => menu('Exercício', [{t: 'Adicionar registro', act: 'addRec', d: {id: d.id}}]),
+  exMenu2: d => menu('Exercício', [{t: 'Adicionar registro', act: 'addRec', d: {id: d.id}}].concat(S.customEx.some(x => x.id === d.id) ? [{t: 'Editar exercício (nome, músculos, equipamento, assistido)', act: 'editCx', d: {id: d.id}}] : [])),
   saveExNote: () => { S.exNotes[view.id] = val('exnote').trim(); persist(); toast('Instruções salvas'); },
   addRec: d => { closeModal(); const l = getEx(d.id); openDraft({id: uid(), date: new Date().toISOString(), name: l.name, routine: '', durMs: 10 * 60000, manual: true, exercises: [{exId: l.id, name: l.name, variant: '', note: '', sets: newSets(l)}]}, true); },
   editS: d => { closeModal(); const s = sessions.find(x => x.id === d.id); if (s) openDraft(s, false); },
@@ -3338,7 +3369,7 @@ if (!inClaude() && navigator.storage && navigator.storage.persist) navigator.sto
 </script>
 
 <script>
-if (!window.Capacitor && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js?v=202612092334').catch(() => {});
+if (!window.Capacitor && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js?v=202612092341').catch(() => {});
 </script>
 </body>
 </html>
