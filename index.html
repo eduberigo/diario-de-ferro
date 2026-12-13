@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="theme-color" content="#12161b">
-<script>window.FERRO_BUILD = '202612092341';</script>
+<script>window.FERRO_BUILD = '202612131523';</script>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -341,6 +341,11 @@ const num = v => { const n = parseFloat(String(v).replace(',', '.')); return isF
 const fmtN = n => (Math.round(n * 10) / 10).toString().replace('.', ',');
 const rng = (a, b, suf) => (b == null || a === b) ? fmtN(a) + suf : fmtN(a) + '–' + fmtN(b) + suf;
 const fmtDate = iso => new Date(iso).toLocaleDateString('pt-BR', {day: 'numeric', month: 'long', year: 'numeric'});
+/* dia do treino: o dia vira às 2h. Treino começado entre 0h e 2h conta no dia anterior (vale também para o histórico antigo) */
+const DAY_TURN_H = 2;
+const tDay = iso => new Date((typeof iso === 'number' ? iso : Date.parse(iso)) - DAY_TURN_H * 36e5);
+const tDayIso = iso => tDay(iso).toISOString();
+const lateNight = iso => new Date(iso).getHours() < DAY_TURN_H;
 const ICON = {
   back: '<path d="M15 5l-7 7 7 7"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>', more: '<circle cx="12" cy="5" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="12" cy="19" r="1.2"/>',
   plus: '<path d="M12 5v14M5 12h14"/>', dumb: '<path d="M6 7v10M18 7v10M3 10v4M21 10v4M6 12h12"/>', clock: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M9 3h6"/>',
@@ -879,7 +884,7 @@ function planTxt(w, r, bare) {
 function sessTxt(s) {
   const d = new Date(s.date), L = [];
   L.push(`${s.name.toUpperCase()}${s.routine ? ' — ' + s.routine : ''}`);
-  L.push(`${cap1(d.toLocaleDateString('pt-BR', {weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric'}))} às ${d.toLocaleTimeString('pt-BR', {hour: '2-digit', minute: '2-digit'})}`);
+  L.push(`${cap1(tDay(s.date).toLocaleDateString('pt-BR', {weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric'}))} às ${d.toLocaleTimeString('pt-BR', {hour: '2-digit', minute: '2-digit'})}${lateNight(s.date) ? ' (madrugada)' : ''}`);
   L.push(`Duração ${longT(s.durMs)} · ${s.kcal} kcal · ${s.sets || 0} séries · volume ${kgx(s.volume || 0)}`, '');
   let n = 0;
   (s.exercises || []).forEach(e => {
@@ -898,7 +903,7 @@ function sessTxt(s) {
 function lastDone(w, r) {
   const s = sessions.find(x => x.workoutId ? x.workoutId === w.id : (x.name === w.name && (!x.routine || x.routine === r.name)));
   if (!s) return '';
-  const d = new Date(s.date), t0 = new Date(); t0.setHours(0, 0, 0, 0); const d0 = new Date(d); d0.setHours(0, 0, 0, 0);
+  const d = tDay(s.date), t0 = tDay(Date.now()); t0.setHours(0, 0, 0, 0); const d0 = new Date(d); d0.setHours(0, 0, 0, 0);
   const n = Math.round((t0 - d0) / 864e5), wd = d.toLocaleDateString('pt-BR', {weekday: 'short'}).replace('.', '');
   return {rel: n === 0 ? 'Hoje' : n === 1 ? 'Ontem' : 'Há ' + n + ' dias', day: `${wd}, ${pad(d.getDate())}/${pad(d.getMonth() + 1)}`, cls: n <= 1 ? 'recent' : n >= 7 ? 'old' : ''};
 }
@@ -1152,7 +1157,7 @@ function last7() {
     const n = e.sets.filter(vset); if (!n.length) return;
     const k = e.exId + '|' + (e.variant || '') + '|' + (e.grip || ''), o = per[k] = per[k] || {name: exLabel(e), sets: 0, vol: 0, days: [], cardio: isCardio(e), secs: 0};
     if (o.cardio) n.forEach(x => { o.secs += x.actual || x.secs || 0; });
-    const dd = new Date(s.date), dl = dd.toLocaleDateString('pt-BR', {weekday: 'short'}).replace('.', '') + ' ' + pad(dd.getDate()) + '/' + pad(dd.getMonth() + 1); if (!o.days.includes(dl)) o.days.push(dl);
+    const dd = tDay(s.date), dl = dd.toLocaleDateString('pt-BR', {weekday: 'short'}).replace('.', '') + ' ' + pad(dd.getDate()) + '/' + pad(dd.getMonth() + 1); if (!o.days.includes(dl)) o.days.push(dl);
     o.sets += n.length; n.forEach(x => { if (x.reps != null) o.vol += x.reps * effKg(e.exId, x.kg); });
   }));
   return Object.values(per).sort((a, b) => b.sets - a.sets);
@@ -1206,8 +1211,8 @@ function sessSum(list) {
   return {t, k, v, g: Object.entries(g).sort((a, b) => b[1] - a[1])};
 }
 function historyView() {
-  const today = new Date(), ym = view.ym || {y: today.getFullYear(), m: today.getMonth()}, sel = view.sel || dkey(today);
-  const by = {}; sessions.forEach(s => { const k = dkey(new Date(s.date)); (by[k] = by[k] || []).push(s); });
+  const today = tDay(Date.now()), ym = view.ym || {y: today.getFullYear(), m: today.getMonth()}, sel = view.sel || dkey(today);
+  const by = {}; sessions.forEach(s => { const k = dkey(tDay(s.date)); (by[k] = by[k] || []).push(s); });
   const first = new Date(ym.y, ym.m, 1), lead = first.getDay(), nd = new Date(ym.y, ym.m + 1, 0).getDate();
   let cells = ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'].map(d => `<span class="dw">${d}</span>`).join('');
   for (let i = 0; i < lead; i++) cells += '<span></span>';
@@ -1216,7 +1221,7 @@ function historyView() {
     cells += `<button class="cd ${has ? 'has' : ''} ${k === sel ? 'sel' : ''} ${k === dkey(today) ? 'today' : ''}" data-act="calDay" data-k="${k}" aria-label="Dia ${d}${has ? ', com treino' : ''}"><span>${d}</span>${has ? '<i></i>' : ''}</button>`;
   }
   const monthName = cap1(first.toLocaleDateString('pt-BR', {month: 'long', year: 'numeric'}));
-  const mList = sessions.filter(s => { const d = new Date(s.date); return d.getFullYear() === ym.y && d.getMonth() === ym.m; }), ms = sessSum(mList);
+  const mList = sessions.filter(s => { const d = tDay(s.date); return d.getFullYear() === ym.y && d.getMonth() === ym.m; }), ms = sessSum(mList);
   const dl = by[sel] || [], ds = sessSum(dl), [sy, sm, sd] = sel.split('-').map(Number);
   const selLabel = new Date(sy, sm - 1, sd).toLocaleDateString('pt-BR', {weekday: 'long', day: 'numeric', month: 'long'});
   const kp = (l, v) => `<div class="card kpi"><div class="lbl">${l}</div><div class="v num">${v}</div></div>`;
@@ -1570,7 +1575,7 @@ function periodSessions(p) {
   const now = new Date(); let from = 0, to = Infinity;
   if (p.kind === 'days') from = now.getTime() - p.days * 864e5;
   if (p.kind === 'range') { const [a, b] = [p.from, p.to].map(x => x ? x.split('-').map(Number) : null); if (a) from = new Date(a[0], a[1] - 1, a[2]).getTime(); if (b) to = new Date(b[0], b[1] - 1, b[2], 23, 59, 59).getTime(); }
-  return sessions.filter(x => { const t = new Date(x.date).getTime(); return t >= from && t <= to; }).sort((a, b) => a.date.localeCompare(b.date));
+  return sessions.filter(x => { const t = tDay(x.date).getTime(); return t >= from && t <= to; }).sort((a, b) => a.date.localeCompare(b.date));
 }
 function reportMd(list, label) {
   const P = S.profile, lines = [];
@@ -1582,7 +1587,7 @@ function reportMd(list, label) {
   lines.push('## Treinos');
   list.forEach(x => {
     const d = new Date(x.date);
-    lines.push('', `### ${d.toLocaleDateString('pt-BR', {weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric'})} ${d.toLocaleTimeString('pt-BR', {hour: '2-digit', minute: '2-digit'})} — ${x.name}${x.routine ? ` (${x.routine})` : ''}${x.manual ? ' [registrado à mão]' : ''}`);
+    lines.push('', `### ${tDay(x.date).toLocaleDateString('pt-BR', {weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric'})} ${d.toLocaleTimeString('pt-BR', {hour: '2-digit', minute: '2-digit'})}${lateNight(x.date) ? ' (madrugada)' : ''} — ${x.name}${x.routine ? ` (${x.routine})` : ''}${x.manual ? ' [registrado à mão]' : ''}`);
     lines.push(`Duração ${longT(x.durMs)} · ${x.kcal} kcal${x.hr ? ` · FC média ${x.hr} bpm` : ''} · volume ${kl(x.volume || 0)} · ${x.sets || 0} séries${x.tot ? ` · tempo em execução ${longT(x.tot.exec)}, descanso ${longT(x.tot.rest)}, preparação ${longT(x.tot.prepare)}, aquecimento ${longT(x.tot.warmup)}` : ''}`);
     (x.exercises || []).forEach(e => {
       const done = e.sets.filter(z => z.done); if (!done.length) return;
@@ -1602,7 +1607,7 @@ function reportMd(list, label) {
 function reportCsv(list) {
   const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
   const rows = [['data', 'hora', 'treino', 'rotina', 'exercicio', 'variacao', 'pegada', 'grupos_principais', 'serie', 'tipo', 'reps', 'carga_kg', 'carga_lb', 'rir', 'segundos', 'tempo_serie_s', 'volume_kg', 'duracao_treino_min', 'kcal_treino']];
-  list.forEach(x => { const d = new Date(x.date); (x.exercises || []).forEach(e => e.sets.filter(z => z.done).forEach((z, i) => rows.push([dkey(d), d.toTimeString().slice(0, 5), x.name, x.routine || '', e.name, e.variant || '', e.grip || '', getEx(e.exId).primary.join('/'), i + 1, z.warm ? 'aquecimento' : 'valida', z.reps ?? '', z.kg ?? '', z.kg != null ? r1(z.kg * LB) : '', z.rir ?? '', z.secs ?? '', z.actual ?? '', z.reps != null ? (z.reps * (z.kg || 0)) : '', Math.round(x.durMs / 60000), x.kcal]))); });
+  list.forEach(x => { const d = new Date(x.date); (x.exercises || []).forEach(e => e.sets.filter(z => z.done).forEach((z, i) => rows.push([dkey(tDay(x.date)), d.toTimeString().slice(0, 5), x.name, x.routine || '', e.name, e.variant || '', e.grip || '', getEx(e.exId).primary.join('/'), i + 1, z.warm ? 'aquecimento' : 'valida', z.reps ?? '', z.kg ?? '', z.kg != null ? r1(z.kg * LB) : '', z.rir ?? '', z.secs ?? '', z.actual ?? '', z.reps != null ? (z.reps * (z.kg || 0)) : '', Math.round(x.durMs / 60000), x.kcal]))); });
   return rows.map(r => r.map(q).join(',')).join('\n');
 }
 /* calorias pela frequência cardíaca média (equação de Keytel et al., 2005) */
@@ -1710,7 +1715,7 @@ function exerciseView() {
     const metrics = time ? ['secs'] : ['vol', 'rm', 'kg', 'reps'], m = metrics.includes(view.metric) ? view.metric : metrics[0];
     const lbU = S.settings.chartLb && !['reps', 'secs'].includes(m), per = {'30': 30, '90': 90, '365': 365}[view.period] || 0, lim = per ? Date.now() - per * 864e5 : 0;
     const val = (sets, mm) => time ? (sets.some(z => z.done) ? sets.filter(z => z.done).reduce((a, z) => a + (z.secs || 0), 0) : null) : exMetric(sets, mm, l.assist ? l.id : null);
-    const pts = list.slice().reverse().filter(x => new Date(x.s.date).getTime() >= lim).map(x => { const v = val(x.es.flatMap(e => e.sets), m); return v == null ? null : {t: new Date(x.s.date).getTime(), v: lbU ? v * LB : v}; }).filter(Boolean);
+    const pts = list.slice().reverse().filter(x => new Date(x.s.date).getTime() >= lim).map(x => { const v = val(x.es.flatMap(e => e.sets), m); return v == null ? null : {t: tDay(x.s.date).getTime(), v: lbU ? v * LB : v}; }).filter(Boolean);
     const unit = m === 'reps' ? 'reps' : m === 'secs' ? 's' : (lbU ? 'lb' : 'kg');
     const rec = mm => { let best = null; list.forEach(x => { const v = val(x.es.flatMap(e => e.sets), mm); if (v != null && (!best || v > best.v)) best = {v, d: x.s.date}; }); return best; };
     const u = v => S.settings.chartLb ? f1(v * LB) + ' lb' : f1(v) + ' kg';
@@ -1726,7 +1731,7 @@ function exerciseView() {
     <div class="sec"><h2>Músculos alvo</h2><p style="margin:0"><span style="color:var(--exec)">●</span> Principais: ${esc(l.primary.join(', ') || '—')}<br><span style="color:var(--rest)">●</span> Secundários: ${esc(l.secondary.join(', ') || '—')}</p></div>
     <p class="muted small">O app não traz textos de instrução prontos. O que você escrever aqui fica salvo para este exercício.</p>`;
   } else {
-    body = list.length ? list.map(x => `<div class="dayhead"><b>${cap1(fmtDate(x.s.date))}</b><button class="ib" data-act="editS" data-id="${x.s.id}" aria-label="Editar treino">${ic('pencil')}</button></div><div class="card" style="padding:4px 14px;margin-top:6px">${x.es.map(e => e.sets.filter(z => z.done).map((z, i) => `<div class="hset"><span class="sn" style="width:28px;height:28px;font-size:13px">${i + 1}</span><span style="flex:1">${z.reps != null ? `<b>${fmtN(z.reps)}</b> reps · <b>${fmtN(z.kg || 0)}</b> kg <span class="muted small">(${f1((z.kg || 0) * LB)} lb)</span>` : `<b>${z.secs}</b> s`}${z.warm ? ' <span class="wtag on" style="padding:1px 8px">Aquec.</span>' : ''}${e.variant ? ` <span class="muted small">· ${esc(e.variant)}</span>` : ''}</span>${z.rir != null ? `<span class="muted small">RIR ${z.rir}</span>` : (!z.warm && z.reps != null ? '<span class="muted small">RIR ?</span>' : '')}</div>`).join('')).join('')}</div>`).join('') : '<div class="card empty">Ainda não há registros deste exercício.</div>';
+    body = list.length ? list.map(x => `<div class="dayhead"><b>${cap1(fmtDate(tDayIso(x.s.date)))}</b><button class="ib" data-act="editS" data-id="${x.s.id}" aria-label="Editar treino">${ic('pencil')}</button></div><div class="card" style="padding:4px 14px;margin-top:6px">${x.es.map(e => e.sets.filter(z => z.done).map((z, i) => `<div class="hset"><span class="sn" style="width:28px;height:28px;font-size:13px">${i + 1}</span><span style="flex:1">${z.reps != null ? `<b>${fmtN(z.reps)}</b> reps · <b>${fmtN(z.kg || 0)}</b> kg <span class="muted small">(${f1((z.kg || 0) * LB)} lb)</span>` : `<b>${z.secs}</b> s`}${z.warm ? ' <span class="wtag on" style="padding:1px 8px">Aquec.</span>' : ''}${e.variant ? ` <span class="muted small">· ${esc(e.variant)}</span>` : ''}</span>${z.rir != null ? `<span class="muted small">RIR ${z.rir}</span>` : (!z.warm && z.reps != null ? '<span class="muted small">RIR ?</span>' : '')}</div>`).join('')).join('')}</div>`).join('') : '<div class="card empty">Ainda não há registros deste exercício.</div>';
   }
   return `<div class="top"><button class="ib" data-act="back" aria-label="Voltar">${ic('back')}</button><h1 style="font-size:28px">${esc(l.name)}</h1><button class="ib" data-act="exMenu2" data-id="${l.id}" aria-label="Opções">${ic('more')}</button></div>
   <p class="muted small" style="margin:0">Músculos principais: ${esc(l.primary.join(', '))}<br>Músculos secundários: ${esc(l.secondary.join(', ') || '—')}</p>
@@ -1777,7 +1782,7 @@ function saveDraft() {
   const isNew = d._new; delete d._new; delete d.origDur;
   sessions = sessions.filter(x => x.id !== d.id); sessions.push(d); sessions.sort((a, b) => b.date.localeCompare(a.date));
   d.editedAt = Date.now(); persistSessions(); cloudSession(d); draft = null; back();
-  if (view.n === 'history') { const dt = new Date(d.date); view.sel = dkey(dt); view.ym = {y: dt.getFullYear(), m: dt.getMonth()}; render(); }
+  if (view.n === 'history') { const dt = tDay(d.date); view.sel = dkey(dt); view.ym = {y: dt.getFullYear(), m: dt.getMonth()}; render(); }
   toast(isNew ? 'Treino adicionado' : 'Treino atualizado');
 }
 let pdraft = null;
@@ -1795,7 +1800,7 @@ function openPlanEditor(id, fromRun) {
     const today = fromRun ? runRows(fromRun, c) : null, last = rowsFromLast(c);
     const rows = today ? today : c.plan && c.plan.length ? JSON.parse(JSON.stringify(c.plan)) : last ? last.rows : Array.from({length: c.sets}, () => ({reps: c.repsMax, kg: c.kgMin || 0}));
     let ki = {}; rows.forEach(r => { if (r.kind) { ki[r.kind] = (ki[r.kind] || 0) + 1; r.kn = ki[r.kind]; } });
-    return {rows, tech: c.tech || 'normal', warmN: c.warmN ?? (first ? 2 : 0), src: today ? 'treino de hoje' : c.plan && c.plan.length ? 'plano salvo' : last ? 'último treino (' + new Date(last.date).toLocaleDateString('pt-BR', {day: '2-digit', month: '2-digit'}) + ')' : 'padrão do exercício', note: ''};
+    return {rows, tech: c.tech || 'normal', warmN: c.warmN ?? (first ? 2 : 0), src: today ? 'treino de hoje' : c.plan && c.plan.length ? 'plano salvo' : last ? 'último treino (' + tDay(last.date).toLocaleDateString('pt-BR', {day: '2-digit', month: '2-digit'}) + ')' : 'padrão do exercício', note: ''};
   })};
   go({n: 'pedit', id});
 }
@@ -2936,7 +2941,7 @@ const H = {
   rtExpAll: async () => { if (!S.routines.length) return toast('Nenhuma rotina'); const res = await shareFile('diario-de-ferro-rotinas-' + dkey(new Date()) + '.json', JSON.stringify(routinePack(routinesOrdered()), null, 1), 'application/json'); if (res === 'saved') toast('Arquivo salvo'); },
   txtR: async d => { closeModal(); const r = S.routines.find(x => x.id === d.id); if (!r) return; const res = await shareFile(txtName('rotina ' + r.name), routineTxt(r), 'text/plain'); if (res === 'saved') toast('Arquivo salvo'); },
   txtW: async () => { closeModal(); const f = findW(view.id); const r = await shareFile(txtName(f.w.name), planTxt(f.w, f.r), 'text/plain'); if (r === 'saved') toast('Arquivo salvo'); },
-  txtS: async d => { const s = sessions.find(x => x.id === d.id); if (!s) return; const r = await shareFile(txtName(s.name + ' ' + dkey(new Date(s.date))), sessTxt(s), 'text/plain'); if (r === 'saved') toast('Arquivo salvo'); },
+  txtS: async d => { const s = sessions.find(x => x.id === d.id); if (!s) return; const r = await shareFile(txtName(s.name + ' ' + dkey(tDay(s.date))), sessTxt(s), 'text/plain'); if (r === 'saved') toast('Arquivo salvo'); },
   rirPick: d => { if (!run || !run.prevPtr) return; const ps = run.exs[run.prevPtr[0]].sets[run.prevPtr[1]]; if (d.v === 'u') ps.rirU = true; else { ps.rir = +d.v; ps.rirU = false; } ps.rirSet = true; persistRun(); const sh = $('#sheet'); if (sh) sh.firstElementChild.innerHTML = sheetHtml(); render(); },
   pickAnyTog: () => { pickAnyG = !pickAnyG; const el = $('.pfil [data-act=pickAnyTog]'); if (el) { el.classList.toggle('on', pickAnyG); el.textContent = pickAnyG ? 'Todos os grupos' : 'Só os grupos escolhidos'; } const l = $('#plist'); if (l) l.innerHTML = pickList(val('pq')); },
   rCol: d => { const r = S.routines.find(x => x.id === d.id); if (!r) return; r.collapsed = !r.collapsed; persist(); render(); },
@@ -3234,7 +3239,7 @@ const H = {
   warmAdd: d => { closeModal(); addWork(+d.i, +d.j); persistRun(); render(); },
   togWarm: d => { const st = run.exs[+d.i].sets[+d.j], w0 = !!st.warm; st.warm = !st.warm; warmKeep(+d.i, +d.j, w0); if (!st.warm && st.rir == null) st.rir = S.settings.defaultRir; persistRun(); render(); },
   seWarm: d => { syncDraft(); const st = draft.exercises[+d.i].sets[+d.j]; st.warm = !st.warm; render(); },
-  openS: d => { const s = sessions.find(x => x.id === d.id); modal(`<h2>${esc(s.name)}</h2><p class="muted" style="margin:0">${fmtDate(s.date)} · ${longT(s.durMs)} · ${s.kcal} kcal</p>${s.exercises.map(e => `<div><b>${esc(exLabel(e))}</b>${e.sets.filter(x => x.done).map((x, i) => `<div class="muted small num">${i + 1}. ${x.secs != null && x.reps == null ? (isCardio(e) ? fmtHms(x.actual || x.secs) + (x.km != null ? ' · ' + kmMiTxt(x.km) + ' · ' + paceTxt(x.actual || x.secs, x.km) : '') + (cardioExtra(x) ? ' · ' + cardioExtra(x) : '') : x.secs + ' s') : fmtN(x.reps) + ' reps · ' + fmtN(x.kg) + ' kg (' + r1(x.kg * LB) + ' lb)'}</div>`).join('') || '<div class="muted small">Sem séries concluídas</div>'}${e.note ? `<div class="small">Nota: ${esc(e.note)}</div>` : ''}</div>`).join('')}<button class="btn block" data-act="txtS" data-id="${s.id}">Exportar em texto (.txt)</button><button class="btn block" data-act="editS" data-id="${s.id}">${ic('pencil')} Editar treino</button><button class="btn block danger" data-act="delSAsk" data-id="${s.id}">Excluir do histórico</button>`); },
+  openS: d => { const s = sessions.find(x => x.id === d.id); modal(`<h2>${esc(s.name)}</h2><p class="muted" style="margin:0">${fmtDate(tDayIso(s.date))}${lateNight(s.date) ? ' (madrugada)' : ''} · ${longT(s.durMs)} · ${s.kcal} kcal</p>${s.exercises.map(e => `<div><b>${esc(exLabel(e))}</b>${e.sets.filter(x => x.done).map((x, i) => `<div class="muted small num">${i + 1}. ${x.secs != null && x.reps == null ? (isCardio(e) ? fmtHms(x.actual || x.secs) + (x.km != null ? ' · ' + kmMiTxt(x.km) + ' · ' + paceTxt(x.actual || x.secs, x.km) : '') + (cardioExtra(x) ? ' · ' + cardioExtra(x) : '') : x.secs + ' s') : fmtN(x.reps) + ' reps · ' + fmtN(x.kg) + ' kg (' + r1(x.kg * LB) + ' lb)'}</div>`).join('') || '<div class="muted small">Sem séries concluídas</div>'}${e.note ? `<div class="small">Nota: ${esc(e.note)}</div>` : ''}</div>`).join('')}<button class="btn block" data-act="txtS" data-id="${s.id}">Exportar em texto (.txt)</button><button class="btn block" data-act="editS" data-id="${s.id}">${ic('pencil')} Editar treino</button><button class="btn block danger" data-act="delSAsk" data-id="${s.id}">Excluir do histórico</button>`); },
   delSAsk: d => confirmBox('Excluir este treino do histórico?', 'Não dá para desfazer.', 'delS', {id: d.id}, 'Excluir'),
   delS: d => { const s = sessions.find(x => x.id === d.id); sessions = sessions.filter(x => x.id !== d.id); markDeleted(d.id); persistSessions(); cloudSession(s, true); closeModal(); render(); },
   tog: d => { S.settings[d.k] = !S.settings[d.k]; persist(); render(); },
@@ -3369,7 +3374,7 @@ if (!inClaude() && navigator.storage && navigator.storage.persist) navigator.sto
 </script>
 
 <script>
-if (!window.Capacitor && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js?v=202612092341').catch(() => {});
+if (!window.Capacitor && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js?v=202612131523').catch(() => {});
 </script>
 </body>
 </html>
