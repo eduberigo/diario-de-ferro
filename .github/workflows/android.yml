@@ -22,6 +22,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+          cache: gradle   # guarda as bibliotecas entre compilações: menos pedidos ao Maven Central (que às vezes responde 429)
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -51,7 +52,12 @@ jobs:
         working-directory: android-app/android
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease bundleRelease --no-daemon --stacktrace
+          # o Maven Central às vezes recusa por excesso de pedidos (429): tenta de novo antes de desistir
+          for t in 1 2 3; do
+            ./gradlew assembleRelease bundleRelease --no-daemon --stacktrace && exit 0
+            echo "tentativa $t falhou; esperando para tentar de novo"; sleep $((t * 60))
+          done
+          exit 1
       - name: Publicar APK
         env:
           GH_TOKEN: ${{ github.token }}
