@@ -188,9 +188,20 @@ public class WatchActivity extends Activity {
             render();
         });
         main.addView(screenTv, full(8));
+        TextView ver = text(11, MUTED, false);   // rodapé: versão instalada, para conferir sem abrir as configurações
+        ver.setText("Versão " + versionName());
+        main.addView(ver, full(8));
 
         setContentView(scroll);
         askPermission();
+    }
+
+    private String versionName() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (PackageManager.NameNotFoundException e) {
+            return "?";
+        }
     }
 
     @Override
